@@ -1,10 +1,23 @@
-RIMOSPOOF 1.2.0
+RIMOSPOOF 1.3.0
 
 INSTALL / UPDATE
-Sign RimoSpoof-1.2.0-unsigned.ipa with your usual sideloading tool and install it.
+Sign RimoSpoof-1.3.0-unsigned.ipa with your usual sideloading tool and install it.
 Use the same Apple account and bundle identifier as the previous Locus install
 to install as an update. Do not delete the old app first if you want to keep its
 pairing file, favorites, and recents. The app now appears as RimoSpoof.
+
+ROUTE OPTIONS AND EDITING
+Set the destination pin, choose it as the end, and tap Find routes. Select
+an alternative in the route sheet or from the map when available.
+To choose a different turn, tap Change turns on map. Tap the desired road
+past the intersection. Add further via points in travel order, then tap
+Rebuild route. Undo removes the last point. Clear via points restores the
+direct route options.
+Use the pencil on the map to tap or drag your own path. Tap Use drawn path
+to play or schedule it.
+Use Apple Maps estimated pace to match the route's estimated average speed.
+Moving the speed slider or stepper switches to manual speed. The estimate
+does not provide posted limits or speed readings for individual roads.
 
 ROUTE TIME
 Open Routes, build a road route, draw a path, or import GPX. The Route estimate

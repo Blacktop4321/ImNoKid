@@ -279,9 +279,13 @@ struct BottomControlsView: View {
 
 struct MovementSpeedControls: View {
     @EnvironmentObject private var session: SpoofSession
+    var onManualChange: () -> Void = {}
 
     private var speed: Binding<Double> {
-        Binding(get: { session.speedMPH }, set: { session.speedMPH = $0 })
+        Binding(get: { session.speedMPH }, set: {
+            onManualChange()
+            session.speedMPH = $0
+        })
     }
 
     var body: some View {
@@ -293,7 +297,10 @@ struct MovementSpeedControls: View {
                 Text("\(session.speedMPH, specifier: "%.1f") mph")
                     .font(.subheadline.monospacedDigit().weight(.semibold))
                     .accessibilityLabel("Target speed, \(session.speedMPH, specifier: "%.1f") miles per hour")
-                Button("Reset") { session.resetSpeedToPreset() }
+                Button("Reset") {
+                    onManualChange()
+                    session.resetSpeedToPreset()
+                }
                     .font(.caption)
                     .buttonStyle(.plain)
                     .foregroundStyle(LocusTheme.accent)
@@ -308,7 +315,13 @@ struct MovementSpeedControls: View {
                     .fixedSize()
             }
 
-            Toggle("Vary speed ±10%", isOn: $session.speedVariationEnabled)
+            Toggle("Vary speed ±10%", isOn: Binding(
+                get: { session.speedVariationEnabled },
+                set: {
+                    onManualChange()
+                    session.speedVariationEnabled = $0
+                }
+            ))
                 .font(.caption)
                 .tint(LocusTheme.accent)
         }

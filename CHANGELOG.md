@@ -1,5 +1,12 @@
 # RimoSpoof update log
 
+## 1.3.0
+
+- Display alternative routes with distance and duration when Apple Maps returns them.
+- Add ordered via points on the map to rebuild a route through a different turn or street.
+- Draw by tapping or dragging on the map, with an undo control.
+- Use Apple Maps' estimated average pace or override it with a custom speed.
+
 ## 1.2.0
 
 - Added an on-device auto-stop setting and session countdown. Clearing needs a working connection. If iOS suspends the app, the expiration is checked when it can run again.

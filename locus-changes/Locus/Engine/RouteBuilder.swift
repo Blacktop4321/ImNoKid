@@ -2,24 +2,76 @@ import CoreLocation
 import Foundation
 import MapKit
 
+struct RoadRoute: Identifiable {
+    let id = UUID()
+    let name: String
+    let coordinates: [CLLocationCoordinate2D]
+    let distance: CLLocationDistance
+    let expectedTravelTime: TimeInterval
+
+    var estimatedSpeedMPH: Double? {
+        guard expectedTravelTime.isFinite, expectedTravelTime > 0,
+              distance.isFinite, distance > 0 else { return nil }
+        return MovementSpeed.mph(forMetersPerSecond: distance / expectedTravelTime)
+    }
+}
+
 enum RouteBuilder {
-    static func roadRoute(
+    @MainActor
+    static func roadRoutes(
         from start: CLLocationCoordinate2D,
+        through waypoints: [CLLocationCoordinate2D],
         to end: CLLocationCoordinate2D,
         mode: TravelMode
-    ) async throws -> [CLLocationCoordinate2D] {
+    ) async throws -> [RoadRoute] {
+        if waypoints.isEmpty {
+            return try await directions(from: start, to: end, mode: mode, alternatives: true)
+                .map { route in
+                    RoadRoute(name: route.name, coordinates: sample(polyline: route.polyline, every: 12),
+                              distance: route.distance, expectedTravelTime: route.expectedTravelTime)
+                }
+        }
+
+        let stops = [start] + waypoints + [end]
+        var coordinates: [CLLocationCoordinate2D] = []
+        var distance = 0.0
+        var expectedTravelTime = 0.0
+        for (origin, destination) in zip(stops, stops.dropFirst()) {
+            try Task.checkCancellation()
+            let separation = CLLocation(latitude: origin.latitude, longitude: origin.longitude)
+                .distance(from: CLLocation(latitude: destination.latitude, longitude: destination.longitude))
+            guard separation >= 1 else { continue }
+            let routes = try await directions(from: origin, to: destination, mode: mode, alternatives: false)
+            let route = routes[0]
+            coordinates.append(contentsOf: sample(polyline: route.polyline, every: 12))
+            distance += route.distance
+            expectedTravelTime += route.expectedTravelTime
+        }
+        guard coordinates.count >= 2 else { throw noRoute }
+        return [RoadRoute(name: "Via map points", coordinates: coordinates,
+                          distance: distance, expectedTravelTime: expectedTravelTime)]
+    }
+
+    @MainActor
+    private static func directions(
+        from start: CLLocationCoordinate2D,
+        to end: CLLocationCoordinate2D,
+        mode: TravelMode,
+        alternatives: Bool
+    ) async throws -> [MKRoute] {
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: end))
         request.transportType = mode.mkTransportType
-        request.requestsAlternateRoutes = false
+        request.requestsAlternateRoutes = alternatives
+        let result = try await MKDirections(request: request).calculate()
+        let routes = result.routes.filter { $0.polyline.pointCount >= 2 && $0.distance > 0 }
+        guard !routes.isEmpty else { throw noRoute }
+        return routes
+    }
 
-        let directions = MKDirections(request: request)
-        let response = try await directions.calculate()
-        guard let route = response.routes.first else {
-            throw NSError(domain: "RimoSpoof", code: 1, userInfo: [NSLocalizedDescriptionKey: "No route found"])
-        }
-        return sample(polyline: route.polyline, every: 12)
+    private static var noRoute: NSError {
+        NSError(domain: "RimoSpoof", code: 1, userInfo: [NSLocalizedDescriptionKey: "No route found. Try moving a map point onto the road you want."])
     }
 
     static func sample(polyline: MKPolyline, every meters: CLLocationDistance) -> [CLLocationCoordinate2D] {

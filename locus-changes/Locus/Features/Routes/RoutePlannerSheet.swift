@@ -6,6 +6,15 @@ struct RoutePlannerSheet: View {
     @Binding var end: CLLocationCoordinate2D?
     @Binding var isRouting: Bool
     var path: [CLLocationCoordinate2D]
+    var roadRoutes: [RoadRoute]
+    @Binding var useEstimatedPace: Bool
+    var onApplyMapPace: () -> Void
+    var drawnPointCount: Int
+    var selectedRoadRoute: RoadRoute?
+    var waypointCount: Int
+    var onSelectRoute: (RoadRoute) -> Void
+    var onEditWaypoints: () -> Void
+    var onClearWaypoints: () -> Void
     var onBuild: () -> Void
     var onPlay: () -> Void
     var onImportGPX: () -> Void
@@ -30,7 +39,15 @@ struct RoutePlannerSheet: View {
         NavigationStack {
             List {
                 Section("Speed") {
-                    MovementSpeedControls()
+                    if let pace = selectedRoadRoute?.estimatedSpeedMPH {
+                        Toggle("Use Apple Maps estimated pace", isOn: $useEstimatedPace)
+                            .onChange(of: useEstimatedPace) { _, enabled in
+                                if enabled { onApplyMapPace() }
+                            }
+                        Text("Maps estimates \(pace, specifier: "%.1f") mph on average for this route. You can override it below.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    MovementSpeedControls(onManualChange: { useEstimatedPace = false })
                 }
 
                 Section("Route estimate") {
@@ -53,8 +70,8 @@ struct RoutePlannerSheet: View {
                 }
 
                 Section("Road route") {
-                    Button("Use current pin / spoof as start") {
-                        start = session.simulated ?? session.pin
+                    Button("Use current location or pin as start") {
+                        start = session.simulated ?? session.pin ?? session.realCoordinate
                     }
                     Button("Use current pin as end") {
                         end = session.pin
@@ -71,10 +88,41 @@ struct RoutePlannerSheet: View {
                         if isRouting {
                             ProgressView()
                         } else {
-                            Label("Build walk/drive route on roads", systemImage: "road.lanes")
+                            Label("Find routes", systemImage: "road.lanes")
                         }
                     }
-                    .disabled(isRouting)
+                    .disabled(isRouting || end == nil)
+                    Button(action: onEditWaypoints) {
+                        Label(waypointCount == 0 ? "Change turns on map" : "Edit via points (\(waypointCount))",
+                              systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                    }
+                    .disabled(end == nil || isRouting || session.routePlaybackActive)
+                    if waypointCount > 0 {
+                        Button("Clear via points", action: onClearWaypoints)
+                            .disabled(isRouting || session.routePlaybackActive)
+                    }
+                }
+
+                if !roadRoutes.isEmpty {
+                    Section("Route options") {
+                        ForEach(roadRoutes.indices, id: \.self) { index in
+                            let option = roadRoutes[index]
+                            Button {
+                                onSelectRoute(option)
+                            } label: {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(option.name.isEmpty ? "Route \(index + 1)" : option.name)
+                                        Text("\(RouteTiming.distanceText(option.distance)) · \(RouteTiming.durationText(option.expectedTravelTime))")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: selectedRoadRoute?.id == option.id ? "checkmark.circle.fill" : "circle")
+                                }
+                            }
+                            .disabled(session.routePlaybackActive)
+                        }
+                    }
                 }
 
                 Section("Play / draw / GPX") {
@@ -83,10 +131,11 @@ struct RoutePlannerSheet: View {
                     } label: {
                         Label("Use drawn path from map", systemImage: "pencil.tip")
                     }
+                    .disabled(drawnPointCount < 2 || session.routePlaybackActive)
                     Button(action: onPlay) {
                         Label("Follow route", systemImage: "play.fill")
                     }
-                    .disabled(path.count < 2 || distance == 0 || session.routePlaybackActive || session.isBusy)
+                    .disabled(path.count < 2 || distance == 0 || isRouting || session.routePlaybackActive || session.isBusy)
                     Button(action: onImportGPX) {
                         Label("Import GPX", systemImage: "square.and.arrow.down")
                     }

@@ -12,11 +12,23 @@ struct MapHomeView: View {
     @State private var routeStart: CLLocationCoordinate2D?
     @State private var routeEnd: CLLocationCoordinate2D?
     @State private var routeCoords: [CLLocationCoordinate2D] = []
+    @State private var roadRoutes: [RoadRoute] = []
+    @State private var selectedRoadRouteID: UUID?
+    @State private var useEstimatedPace = false
+    @State private var routeWaypoints: [CLLocationCoordinate2D] = []
+    @State private var editWaypoints = false
+    @State private var activeRouteRequest: UUID?
+    @State private var routeRequest: Task<Void, Never>?
     @State private var isRouting = false
+
+    private var selectedRoadRoute: RoadRoute? {
+        roadRoutes.first { $0.id == selectedRoadRouteID }
+    }
     @State private var showRouteSheet = false
     @State private var showGPXImporter = false
     @State private var drawnPath: [CLLocationCoordinate2D] = []
     @State private var drawMode = false
+    @State private var lastDrawingPoint: CGPoint?
     @State private var pinSelected = false
     @State private var isDraggingPin = false
     @State private var suppressNextMapTap = false
@@ -37,10 +49,10 @@ struct MapHomeView: View {
             // finger position. Ignoring the safe area makes the tiles full-bleed but
             // shifts convert() upward by ~status-bar height.
             MapReader { proxy in
-                Map(position: $position) {
+                Map(position: $position, interactionModes: drawMode ? [] : .all) {
                     UserAnnotation()
 
-                    if let pin = session.pin {
+                    if let pin = session.pin, !drawMode && !editWaypoints {
                         Annotation("", coordinate: pin, anchor: .bottom) {
                             MapDropPin(
                                 selected: pinSelected,
@@ -94,6 +106,23 @@ struct MapHomeView: View {
                             }
                         }
                     }
+                    if !session.routePlaybackActive {
+                        ForEach(roadRoutes) { route in
+                            if route.id != selectedRoadRouteID {
+                                MapPolyline(coordinates: route.coordinates)
+                                    .stroke(.gray.opacity(0.75), lineWidth: 4)
+                            }
+                        }
+                    }
+                    ForEach(routeWaypoints.indices, id: \.self) { index in
+                        Annotation("Via \(index + 1)", coordinate: routeWaypoints[index]) {
+                            Text("\(index + 1)")
+                                .font(.caption.bold())
+                                .padding(7)
+                                .background(.regularMaterial, in: Circle())
+                                .allowsHitTesting(false)
+                        }
+                    }
                     if visibleRoute.count > 1 {
                         MapPolyline(coordinates: visibleRoute)
                             .stroke(LocusTheme.accent, lineWidth: 5)
@@ -111,6 +140,27 @@ struct MapHomeView: View {
                     pinSelected = false
                     placePin(at: point, proxy: proxy)
                 }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { drag in
+                            if lastDrawingPoint == nil {
+                                placePin(at: drag.startLocation, proxy: proxy)
+                                lastDrawingPoint = drag.startLocation
+                            }
+                            if let last = lastDrawingPoint,
+                               hypot(drag.location.x - last.x, drag.location.y - last.y) >= 8 {
+                                placePin(at: drag.location, proxy: proxy)
+                                lastDrawingPoint = drag.location
+                            }
+                        }
+                        .onEnded { drag in
+                            if let last = lastDrawingPoint, last != drag.location {
+                                placePin(at: drag.location, proxy: proxy)
+                            }
+                            lastDrawingPoint = nil
+                        },
+                    including: drawMode ? .all : .none
+                )
             }
             .background(Color.black.ignoresSafeArea())
 
@@ -118,6 +168,9 @@ struct MapHomeView: View {
         }
         .onAppear {
             session.startLocationUpdates()
+        }
+        .onChange(of: session.travelMode) { _, _ in
+            if activeRouteRequest != nil || !roadRoutes.isEmpty { clearRoadOptions() }
         }
         .onChange(of: session.pin?.latitude) { _, newValue in
             if newValue == nil { pinSelected = false }
@@ -133,18 +186,34 @@ struct MapHomeView: View {
         }
         .sheet(isPresented: $showRouteSheet) {
             RoutePlannerSheet(
-                start: $routeStart,
-                end: $routeEnd,
+                start: Binding(get: { routeStart }, set: { routeStart = $0; clearRoadOptions() }),
+                end: Binding(get: { routeEnd }, set: { routeEnd = $0; clearRoadOptions() }),
                 isRouting: $isRouting,
                 path: routeCoords.isEmpty ? drawnPath : routeCoords,
+                roadRoutes: roadRoutes,
+                useEstimatedPace: $useEstimatedPace,
+                onApplyMapPace: applyMapPace,
+                drawnPointCount: drawnPath.count,
+                selectedRoadRoute: selectedRoadRoute,
+                waypointCount: routeWaypoints.count,
+                onSelectRoute: selectRoadRoute,
+                onEditWaypoints: {
+                    editWaypoints = true
+                    drawMode = false
+                    showRouteSheet = false
+                    if let route = selectedRoadRoute { frameRoute(route.coordinates) }
+                },
+                onClearWaypoints: {
+                    routeWaypoints.removeAll()
+                    clearRoadOptions()
+                    buildRoadRoute()
+                },
                 onBuild: buildRoadRoute,
                 onPlay: playRoute,
                 onImportGPX: { showGPXImporter = true },
                 onExportGPX: exportGPX,
                 onUseDrawn: {
-                    routeCoords = RouteBuilder.sample(coordinates: drawnPath, every: 10)
-                    drawnPath.removeAll()
-                    drawMode = false
+                    useDrawnPath()
                 }
             )
             .presentationDetents([.medium, .large])
@@ -153,7 +222,14 @@ struct MapHomeView: View {
 
     private func placePin(at point: CGPoint, proxy: MapProxy) {
         guard let coord = proxy.convert(point, from: .local) else { return }
-        if drawMode {
+        if editWaypoints {
+            guard routeWaypoints.count < 8 else {
+                session.lastError = "Use up to 8 via points. Undo the last point to add another."
+                return
+            }
+            routeWaypoints.append(coord)
+            clearRoadOptions()
+        } else if drawMode {
             drawnPath.append(coord)
         } else {
             session.pin = coord
@@ -183,10 +259,64 @@ struct MapHomeView: View {
                 Spacer(minLength: 0)
                 locateButton
             }
+
+            if editWaypoints || drawMode {
+                mapEditingControls
+            } else if roadRoutes.count > 1 && !session.routePlaybackActive {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(roadRoutes.indices, id: \.self) { index in
+                            let route = roadRoutes[index]
+                            Button {
+                                selectRoadRoute(route)
+                            } label: {
+                                Label("Route \(index + 1) · \(RouteTiming.durationText(route.expectedTravelTime))",
+                                      systemImage: route.id == selectedRoadRouteID ? "checkmark.circle.fill" : "circle")
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                .padding(6)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 2)
         .safeAreaPadding(.top, 8)
+    }
+
+    private var mapEditingControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(editWaypoints
+                 ? "Tap the road just after the turn you want. Add points in travel order."
+                 : "Tap or drag on the map to draw your path.")
+                .font(.footnote)
+            HStack {
+                Button("Undo") {
+                    if editWaypoints {
+                        if !routeWaypoints.isEmpty { routeWaypoints.removeLast() }
+                        clearRoadOptions()
+                    } else if !drawnPath.isEmpty {
+                        drawnPath.removeLast()
+                    }
+                }
+                .disabled(editWaypoints ? routeWaypoints.isEmpty : drawnPath.isEmpty)
+                Spacer()
+                if editWaypoints {
+                    Button("Rebuild route") {
+                        editWaypoints = false
+                        buildRoadRoute()
+                    }
+                } else {
+                    Button("Use drawn path") { useDrawnPath() }
+                        .disabled(drawnPath.count < 2)
+                }
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var searchBar: some View {
@@ -263,8 +393,9 @@ struct MapHomeView: View {
                 showRouteSheet = true
             }
             chromeIconButton(drawMode ? "pencil.tip.crop.circle.badge.minus" : "pencil.tip.crop.circle") {
+                editWaypoints = false
+                lastDrawingPoint = nil
                 drawMode.toggle()
-                if !drawMode { drawnPath.removeAll() }
             }
             .foregroundStyle(drawMode ? LocusTheme.accentSecondary : .primary)
 
@@ -361,27 +492,80 @@ struct MapHomeView: View {
         }
     }
 
+    private func clearRoadOptions() {
+        routeRequest?.cancel()
+        routeRequest = nil
+        activeRouteRequest = nil
+        isRouting = false
+        if !roadRoutes.isEmpty {
+            routeCoords.removeAll()
+        }
+        roadRoutes.removeAll()
+        selectedRoadRouteID = nil
+    }
+
     private func buildRoadRoute() {
-        guard let start = routeStart ?? session.simulated ?? session.pin,
+        guard let start = routeStart ?? session.simulated ?? session.realCoordinate ?? session.pin,
               let end = routeEnd else {
             session.lastError = "Set a route start and end."
             return
         }
+        clearRoadOptions()
+        routeStart = start
+        routeCoords.removeAll()
+        let request = UUID()
+        activeRouteRequest = request
+        let waypoints = routeWaypoints
+        let mode = session.travelMode
         isRouting = true
-        Task {
-            do {
-                let coords = try await RouteBuilder.roadRoute(from: start, to: end, mode: session.travelMode)
-                await MainActor.run {
-                    routeCoords = coords
+        routeRequest = Task { @MainActor in
+            defer {
+                if activeRouteRequest == request {
+                    activeRouteRequest = nil
+                    routeRequest = nil
                     isRouting = false
-                }
-            } catch {
-                await MainActor.run {
-                    isRouting = false
-                    session.lastError = error.localizedDescription
                 }
             }
+            do {
+                let options = try await RouteBuilder.roadRoutes(from: start, through: waypoints, to: end, mode: mode)
+                guard !Task.isCancelled, activeRouteRequest == request, let first = options.first else { return }
+                roadRoutes = options
+                selectRoadRoute(first)
+            } catch {
+                guard !Task.isCancelled, activeRouteRequest == request else { return }
+                session.lastError = error.localizedDescription
+            }
         }
+    }
+
+    private func selectRoadRoute(_ route: RoadRoute) {
+        selectedRoadRouteID = route.id
+        routeCoords = route.coordinates
+        applyMapPace()
+        frameRoute(route.coordinates)
+    }
+
+    private func applyMapPace() {
+        guard useEstimatedPace, let pace = selectedRoadRoute?.estimatedSpeedMPH else { return }
+        session.speedMPH = pace
+        session.speedVariationEnabled = false
+    }
+
+    private func frameRoute(_ path: [CLLocationCoordinate2D]) {
+        let rect = MKPolyline(coordinates: path, count: path.count).boundingMapRect
+        let horizontalPadding = max(rect.width * 0.2, 1_000)
+        let verticalPadding = max(rect.height * 0.35, 1_500)
+        position = .rect(rect.insetBy(dx: -horizontalPadding, dy: -verticalPadding))
+    }
+
+    private func useDrawnPath() {
+        guard drawnPath.count >= 2 else { return }
+        clearRoadOptions()
+        routeWaypoints.removeAll()
+        useEstimatedPace = false
+        routeCoords = RouteBuilder.sample(coordinates: drawnPath, every: 10)
+        drawnPath.removeAll()
+        drawMode = false
     }
 
     private func playRoute() {
@@ -397,6 +581,9 @@ struct MapHomeView: View {
     private func importGPX(_ url: URL) {
         do {
             let coords = try GPXCodec.parse(url)
+            clearRoadOptions()
+            routeWaypoints.removeAll()
+            useEstimatedPace = false
             routeCoords = RouteBuilder.sample(coordinates: coords, every: 10)
             if let first = coords.first {
                 session.pin = first
