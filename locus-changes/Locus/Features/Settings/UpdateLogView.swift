@@ -5,7 +5,7 @@ struct UpdateLogView: View {
         List {
             Section("1.2.0") {
                 Text("Added an auto-stop timer and countdown.")
-                Text("Added cycling directions on iOS 26 and newer.")
+                Text("Added MapKit cycling directions where available.")
                 Text("Movement check now shows speed accuracy and heading.")
             }
             Section("1.1.0 · October 8, 2026") {

@@ -29,8 +29,15 @@ starts after the first successful simulated update and applies to held
 locations, joystick movement, and route playback. Stop cancels it. If iOS
 suspends the app past the deadline, reopen it so it can check the timer.
 A working connection is required to clear the location.
-On iOS 26+, cycling uses Apple bike directions where available. On older
-devices, draw or import a bike path to use bike-specific geometry.
+Cycling requests Apple bike directions. Where cycling coverage is unavailable,
+draw or import a bike path.
+
+CELLULAR CHECK
+Start the existing Coordinates connection in LocalDevVPN on Wi-Fi. Switch
+Wi-Fi off in Settings, leave mobile data enabled, and try a new pin, a route,
+and Stop while the tunnel remains connected. If they fail, reconnect on
+Wi-Fi. The separate native speed helper uses a Windows launcher and USB.
+Map search and generated routes use Apple Maps services.
 
 DRIVE DETECTION DIAGNOSTICS
 Open Settings > Movement check during route playback to compare selected

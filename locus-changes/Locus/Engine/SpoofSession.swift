@@ -40,9 +40,7 @@ enum TravelMode: String, CaseIterable, Identifiable {
     var mkTransportType: MKDirectionsTransportType {
         switch self {
         case .walk, .run: return .walking
-        case .cycle:
-            if #available(iOS 26.0, *) { return .cycling }
-            return .automobile
+        case .cycle: return .cycling
         case .drive: return .automobile
         }
     }
