@@ -106,7 +106,7 @@ struct SettingsView: View {
                             Text(mode.title).tag(mode)
                         }
                     }
-                    .disabled(session.isSpoofing || session.isBusy || session.routePlaybackActive || session.joystickActive)
+                    .disabled(session.simulated != nil || session.isBusy || session.routePlaybackActive || session.joystickActive)
                     if session.injectionMode == .nativeSpeed {
                         LabeledContent("Helper", value: helperStatus)
                         Button("Check native speed helper") {
@@ -163,7 +163,7 @@ struct SettingsView: View {
                 }
 
                 Section("Privacy") {
-                    Text("Fully on-device. Favorites, recents, and scheduled routes stay on this iPhone. No analytics, no accounts, nothing uploaded.")
+                    Text("Favorites, recents, and scheduled routes are stored on this iPhone. Map search and directions use Apple Maps services.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
