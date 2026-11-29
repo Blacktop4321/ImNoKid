@@ -37,6 +37,13 @@ struct MovementCheckView: View {
 
             Section {
                 LabeledContent("iOS reported speed", value: reportedSpeed)
+                if let location = probe.location, location.speedAccuracy >= 0 {
+                    LabeledContent("Speed accuracy", value: String(format: "±%.1f mph",
+                        MovementSpeed.mph(forMetersPerSecond: location.speedAccuracy)))
+                }
+                if let location = probe.location, location.course >= 0 {
+                    LabeledContent("iOS reported heading", value: String(format: "%.0f°", location.course))
+                }
                 if let location = probe.location {
                     LabeledContent("Location updated", value: location.timestamp.formatted(date: .omitted, time: .standard))
                     if location.horizontalAccuracy >= 0 {

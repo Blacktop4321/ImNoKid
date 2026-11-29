@@ -1,7 +1,7 @@
-RIMOSPOOF 1.1.0
+RIMOSPOOF 1.2.0
 
 INSTALL / UPDATE
-Sign RimoSpoof-1.1.0-unsigned.ipa with your usual sideloading tool and install it.
+Sign RimoSpoof-1.2.0-unsigned.ipa with your usual sideloading tool and install it.
 Use the same Apple account and bundle identifier as the previous Locus install
 to install as an update. Do not delete the old app first if you want to keep its
 pairing file, favorites, and recents. The app now appears as RimoSpoof.
@@ -22,6 +22,21 @@ If the app is inactive or another route/joystick is active, the schedule waits
 for Start now. Schedules survive reopening and can be cancelled in Routes or
 Settings > Scheduled routes. Allow notifications for reminders when closed.
 There are up to 10 scheduled routes; each can contain up to 10,000 points.
+
+AUTO-STOP AND BIKE ROUTES
+Choose a duration in Settings > Auto-stop before starting. The countdown
+starts after the first successful simulated update and applies to held
+locations, joystick movement, and route playback. Stop cancels it. If iOS
+suspends the app past the deadline, reopen it so it can check the timer.
+A working connection is required to clear the location.
+On iOS 26+, cycling uses Apple bike directions where available. On older
+devices, draw or import a bike path to use bike-specific geometry.
+
+DRIVE DETECTION DIAGNOSTICS
+Open Settings > Movement check during route playback to compare selected
+speed, helper-reported delivery, iOS speed and heading, and motion activity.
+Coordinates mode sends latitude and longitude. The experimental helper is
+intended to send speed and course as well. Phone motion is independent.
 
 UPDATE LOG
 Open Settings > Update log. Full release notes are also in CHANGELOG.md.

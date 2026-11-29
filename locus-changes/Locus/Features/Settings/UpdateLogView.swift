@@ -3,6 +3,11 @@ import SwiftUI
 struct UpdateLogView: View {
     var body: some View {
         List {
+            Section("1.2.0") {
+                Text("Added an auto-stop timer and countdown.")
+                Text("Added cycling directions on iOS 26 and newer.")
+                Text("Movement check now shows speed accuracy and heading.")
+            }
             Section("1.1.0 · October 8, 2026") {
                 item("RimoSpoof", "New app name and face photo icon.", "person.crop.square")
                 item("Route timing", "Preview travel time and arrival before starting. Watch remaining time, distance, and progress while following a route.", "clock")

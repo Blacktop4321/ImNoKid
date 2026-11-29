@@ -54,5 +54,5 @@ mkdir -p "$package_root/Payload"
 cp -R "$app_path" "$package_root/Payload/RimoSpoof.app"
 cp LICENSE "$package_root/Payload/RimoSpoof.app/LocusLicense.txt"
 ditto -c -k --sequesterRsrc --keepParent \
-  "$package_root/Payload" "$repo_root/dist/RimoSpoof-1.1.0-unsigned.ipa"
-echo "Created dist/RimoSpoof-1.1.0-unsigned.ipa. Sign it with your sideloading tool before installing."
+  "$package_root/Payload" "$repo_root/dist/RimoSpoof-1.2.0-unsigned.ipa"
+echo "Created dist/RimoSpoof-1.2.0-unsigned.ipa. Sign it with your sideloading tool before installing."

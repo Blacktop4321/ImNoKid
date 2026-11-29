@@ -40,7 +40,10 @@ enum TravelMode: String, CaseIterable, Identifiable {
     var mkTransportType: MKDirectionsTransportType {
         switch self {
         case .walk, .run: return .walking
-        case .cycle, .drive: return .automobile
+        case .cycle:
+            if #available(iOS 26.0, *) { return .cycling }
+            return .automobile
+        case .drive: return .automobile
         }
     }
 }
@@ -102,6 +105,11 @@ final class SpoofSession: ObservableObject {
     @Published var favorites: [SavedPlace] = []
     @Published var recents: [SavedPlace] = []
 
+    @Published var autoStopMinutes = UserDefaults.standard.integer(forKey: "locus.autoStopMinutes") {
+        didSet { UserDefaults.standard.set(autoStopMinutes, forKey: "locus.autoStopMinutes") }
+    }
+    @Published private(set) var autoStopDeadline: Date?
+    private var autoStopTimer: Timer?
     private var resendTimer: Timer?
     private var healthTimer: Timer?
     private var joystickTimer: Timer?
@@ -169,6 +177,9 @@ final class SpoofSession: ObservableObject {
     }
 
     func stop(pairing: PairingStore) {
+        autoStopTimer?.invalidate()
+        autoStopTimer = nil
+        autoStopDeadline = nil
         cancelRoute()
         stopJoystick()
         stopResend()
@@ -193,6 +204,27 @@ final class SpoofSession: ObservableObject {
             status = .dropped(error.localizedDescription)
             postDropNotification(error.localizedDescription)
         }
+    }
+
+    private func startAutoStopIfNeeded(pairing: PairingStore) {
+        guard autoStopDeadline == nil, autoStopMinutes > 0 else { return }
+        let deadline = Date().addingTimeInterval(TimeInterval(autoStopMinutes) * 60)
+        autoStopDeadline = deadline
+        let timer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.autoStopDeadline == deadline else { return }
+                self.stop(pairing: pairing)
+            }
+        }
+        autoStopTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    @discardableResult
+    private func enforceAutoStop(pairing: PairingStore) -> Bool {
+        guard let deadline = autoStopDeadline, Date() >= deadline else { return false }
+        stop(pairing: pairing)
+        return true
     }
 
     /// Best-known real device coordinate (not the teleport pin).
@@ -440,6 +472,7 @@ final class SpoofSession: ObservableObject {
         schedulerTimer?.invalidate()
         schedulerTimer = nil
         guard active else { return }
+        enforceAutoStop(pairing: pairing)
         // Opening the app after a due time requires a deliberate Start now.
         checkScheduledRoutes(pairing: pairing, canStartAutomatically: false)
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
@@ -581,6 +614,7 @@ final class SpoofSession: ObservableObject {
 
     private func apply(_ coordinate: CLLocationCoordinate2D, pairing: PairingStore,
                        markRecent: Bool, speed: Double = 0, course: Double = -1) {
+        guard !enforceAutoStop(pairing: pairing) else { return }
         if status == .idle || status.isDropped {
             status = .connecting
         }
@@ -594,6 +628,7 @@ final class SpoofSession: ObservableObject {
             simulated = coordinate
             pin = coordinate
             status = .active
+            startAutoStopIfNeeded(pairing: pairing)
             lastError = nil
             beginBackground()
             locationKeeper.start()
@@ -664,7 +699,8 @@ final class SpoofSession: ObservableObject {
         resendTimer?.invalidate()
         resendTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, let sim = self.simulated,
+                guard let self, self.resendTimer != nil,
+                      !self.enforceAutoStop(pairing: pairing), let sim = self.simulated,
                       (!self.routePlaybackActive || self.routePaused), !self.joystickActive else { return }
                 _ = self.send(sim, pairing: pairing, speed: 0, course: -1)
             }
@@ -680,7 +716,8 @@ final class SpoofSession: ObservableObject {
         healthTimer?.invalidate()
         healthTimer = Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, let sim = self.simulated else { return }
+                guard let self, self.healthTimer != nil,
+                      !self.enforceAutoStop(pairing: pairing), let sim = self.simulated else { return }
                 if case .dropped = self.status {
                     self.status = .reconnecting
                     self.apply(sim, pairing: pairing, markRecent: false)

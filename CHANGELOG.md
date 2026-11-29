@@ -1,5 +1,11 @@
 # RimoSpoof update log
 
+## 1.2.0
+
+- Added an on-device auto-stop setting and session countdown. Clearing needs a working connection. If iOS suspends the app, the expiration is checked when it can run again.
+- Uses MapKit cycling directions on iOS 26 and newer. Older devices keep road geometry at cycling speed or can import or draw a bike path.
+- Movement check now shows reported speed accuracy and heading.
+
 ## 1.1.0 — October 8, 2026
 
 - Renamed the main app to RimoSpoof and prepared its supplied face photo icon for local IPA packaging; the photo is not uploaded to this repository.

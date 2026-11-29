@@ -133,6 +133,27 @@ struct SettingsView: View {
                     Text("Native speed is experimental: sideload the Locus Speed Helper IPA and start it from Windows using the supplied kit. Opening the helper icon alone does not start its testing service. It sends speed and course through Apple's UI-testing service. It does not simulate Core Motion or guarantee another app's driving detection. Stop spoofing before switching engines. Movement check shows the phone's actual readings.")
                 }
 
+                Section {
+                    Picker("Stop simulation after", selection: $session.autoStopMinutes) {
+                        Text("Off").tag(0)
+                        Text("5 minutes").tag(5)
+                        Text("15 minutes").tag(15)
+                        Text("30 minutes").tag(30)
+                        Text("1 hour").tag(60)
+                        Text("2 hours").tag(120)
+                    }
+                    .disabled(session.simulated != nil || session.isBusy || session.routePlaybackActive || session.joystickActive)
+                    if let deadline = session.autoStopDeadline {
+                        LabeledContent("Auto-stop") {
+                            Text(deadline, style: .timer).monospacedDigit()
+                        }
+                    }
+                } header: {
+                    Text("Auto-stop")
+                } footer: {
+                    Text("Set this before starting. If iOS suspends the app past the deadline, RimoSpoof attempts to clear the simulated location when it can run again. Clearing needs a working connection.")
+                }
+
                 Section("Routes") {
                     NavigationLink {
                         ScheduledRoutesView()
