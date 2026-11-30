@@ -10,7 +10,7 @@ struct MovementSpeedCheck {
         close(MovementSpeed.metersPerSecond(forMPH: 30), 13.4112, "30 mph conversion")
         close(MovementSpeed.mph(forMetersPerSecond: 13.4112), 30, "30 mph round trip")
         close(MovementSpeed.normalizedMPH(-1), 0.5, "lower bound")
-        close(MovementSpeed.normalizedMPH(200), 100, "upper bound")
+        close(MovementSpeed.normalizedMPH(250), 200, "upper bound")
         close(MovementSpeed.normalizedMPH(.nan), 0.5, "NaN handling")
         close(MovementSpeed.normalizedMPH(.infinity), 0.5, "infinity handling")
         precondition(MovementSpeed.nextStep(remainingMeters: 0, metersPerSecond: 1) == nil)
@@ -18,7 +18,7 @@ struct MovementSpeedCheck {
 
         // The old playback over-delayed short segments. Check both partial final
         // steps and long segments at low, normal, and high selected speeds.
-        for mph in [0.5, 3.1, 15.0, 30.0, 100.0] {
+        for mph in [0.5, 3.1, 15.0, 30.0, 100.0, 200.0] {
             let speed = MovementSpeed.metersPerSecond(forMPH: mph)
             for distance in [0.01, 1.0, 10.0, 12.0, 123.456] {
                 var traveled = 0.0

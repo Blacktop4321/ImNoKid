@@ -27,6 +27,8 @@ struct NativeSpeedChecks {
         precondition(!TunnelAddressMatcher.matches(targetIP: "10.7.0.1", interfaceIP: "10.7.1.1", isTunnel: false))
         precondition(!TunnelAddressMatcher.matches(targetIP: "10.7.0.1", interfaceIP: "10.8.1.1", isTunnel: true))
         precondition(TunnelAddressMatcher.matches(targetIP: "10.9.0.1", interfaceIP: "10.9.0.2", isTunnel: true))
+        let maximumVariedSpeed = MovementSpeed.metersPerSecond(forMPH: MovementSpeed.mphRange.upperBound) * 1.1
+        precondition(NativeLocationPayload(latitude: 40, longitude: -74, speed: maximumVariedSpeed, course: 90) != nil)
         print("Native speed payload, course, stationary speed, and tunnel address checks passed.")
     }
 }

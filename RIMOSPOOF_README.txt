@@ -1,7 +1,7 @@
-RIMOSPOOF 1.3.0
+RIMOSPOOF 1.3.1
 
 INSTALL / UPDATE
-Sign RimoSpoof-1.3.0-unsigned.ipa with your usual sideloading tool and install it.
+Sign RimoSpoof-1.3.1-unsigned.ipa with your usual sideloading tool and install it.
 Use the same Apple account and bundle identifier as the previous Locus install
 to install as an update. Do not delete the old app first if you want to keep its
 pairing file, favorites, and recents. The app now appears as RimoSpoof.
@@ -62,6 +62,8 @@ UPDATE LOG
 Open Settings > Update log. Full release notes are also in CHANGELOG.md.
 
 NATIVE SPEED HELPER
+Route and joystick playback support 0.5 to 200 mph. The existing helper
+supports this range. You can minimize the Windows window while it runs.
 The existing Locus Speed Helper and Windows launcher remain compatible.
 The helper is an XCTest runner. Opening its icon alone does not start the
 testing service; use Start-Native-Speed.cmd on Windows after sideloading both

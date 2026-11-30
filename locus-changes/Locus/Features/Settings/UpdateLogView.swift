@@ -3,6 +3,9 @@ import SwiftUI
 struct UpdateLogView: View {
     var body: some View {
         List {
+            Section("1.3.1") {
+                Text("Raised the route and joystick speed cap to 200 mph.")
+            }
             Section("1.3.0") {
                 Text("Choose alternate routes and add via points to change turns.")
                 Text("Draw paths by tapping or dragging on the map.")

@@ -2,7 +2,7 @@ import Foundation
 
 enum MovementSpeed {
     static let metersPerSecondPerMPH = 0.44704
-    static let mphRange: ClosedRange<Double> = 0.5...100
+    static let mphRange: ClosedRange<Double> = 0.5...200
     static let maximumStepSeconds = 0.5
 
     static func normalizedMPH(_ value: Double) -> Double {

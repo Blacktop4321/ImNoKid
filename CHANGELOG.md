@@ -1,5 +1,9 @@
 # RimoSpoof update log
 
+## 1.3.1
+
+- Raised the route and joystick playback speed cap to 200 mph.
+
 ## 1.3.0
 
 - Display alternative routes with distance and duration when Apple Maps returns them.
