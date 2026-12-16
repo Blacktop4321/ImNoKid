@@ -1,4 +1,14 @@
-# RimoSpoof 1.6.0
+# RimoSpoof 1.7.0
+
+## Recording and GPX
+
+Stop simulating before you start recording. The map shows your drive in purple. After you resume moving, pauses of at least two seconds appear in the stop count. Each pause replays for up to five minutes, even with Target speed selected.
+
+Recording saves a local snapshot every 30 seconds and when the app leaves the foreground. Reopen the app after an interruption to find a valid snapshot under **Recovered drive**. Saving or discarding clears the snapshot. Recording saves automatically at 40,000 accepted points. Long recordings and schedules simplify to 10,000 points, keeping stop anchors even if those alone exceed the limit.
+
+Import a GPX track or route with increasing timestamps on at least 90% of points to replay its pace. Choose **Save to recordings** to keep it. Other imports use 10 m sampling. Recording and flight exports start at export time and include timestamps. Flights also include elevation in meters.
+
+On the map, green means under 30 mph, blue 30 to under 45, orange 45 to under 60 and red 60 or more. Flights and routes with over 300 color runs use one line color. Markers show traffic lights, stop signs and recorded pauses.
 
 ## Flights
 
@@ -12,7 +22,7 @@ Turn on **Realistic GPS jitter** in the planner’s **Speed** section to add a f
 
 ## OpenStreetMap speed limits and stops
 
-In Drive mode, Apple Maps routes, drawn paths and GPX imports can use OpenStreetMap data. Wait for the coverage report before starting or scheduling a drive. Choose **Road type** to use posted limits where available and your road-class speeds elsewhere. Coverage varies. If the request fails or less than 20% of the route matches, the planner uses its previous speed options. Recordings never trigger a lookup.
+In Drive mode, Apple Maps routes, drawn paths and untimed GPX imports can use OpenStreetMap data. Wait for the coverage report before starting or scheduling a drive. Choose **Road type** to use posted limits where available and your road-class speeds elsewhere. Coverage varies. If the request fails or less than 20% of the route matches, the planner uses its previous speed options. Recordings never trigger a lookup.
 
 Both Target and Road type playback brake for mapped stop signs and simulated red lights. About 40% of lights are green. Reds last 5–40 seconds. Trip estimates include average waits, and schedules save the data available when created.
 
@@ -22,7 +32,7 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 
 ## Native Speed setup
 
-This branch builds two unsigned iPhone IPAs: RimoSpoof 1.6.0 and Locus Speed Helper. The experimental engine sends complete CLLocation readings with speed and course through a separately running XCTest helper. Windows starts that helper; no local Mac or jailbreak is required. The default Coordinates engine retains the original latitude/longitude simulation.
+This branch builds two unsigned iPhone IPAs: RimoSpoof 1.7.0 and Locus Speed Helper. The experimental engine sends complete CLLocation readings with speed and course through a separately running XCTest helper. Windows starts that helper; no local Mac or jailbreak is required. The default Coordinates engine retains the original latitude/longitude simulation.
 
 Use the two IPAs with `native-speed-helper/windows/Start-Native-Speed.cmd`; see [the setup steps](native-speed-helper/README.txt). Stop an existing spoof before switching engines. Native route and joystick movement send speed and course; holding a location and reaching the route endpoint send zero speed. Movement check distinguishes requested helper speed from actual iOS readings. The VPN check now recognizes LocalDevVPN's 10.7.1.1 interface separately from its 10.7.0.1 device endpoint.
 

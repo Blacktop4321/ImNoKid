@@ -13,6 +13,8 @@ struct MapHomeView: View {
     @State private var routeEnd: CLLocationCoordinate2D?
     @State private var routeCoords: [CLLocationCoordinate2D] = []
     @State private var loadedFlight: RouteSpeedHints?
+    @State private var importedID: UUID?
+    @State private var liveDrive: [CLLocationCoordinate2D] = []
     @State private var loadedRecording: RecordedRoute?
     @State private var osmProfile: OSMRouteProfile?
     @State private var osmStatus: String?
@@ -50,6 +52,7 @@ struct MapHomeView: View {
     }
 
     var body: some View {
+        let overlay = routeOverlay
         ZStack(alignment: .top) {
             // Keep Map inside the safe layout bounds so MapProxy.convert matches
             // finger position. Ignoring the safe area makes the tiles full-bleed but
@@ -129,9 +132,20 @@ struct MapHomeView: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    if visibleRoute.count > 1 {
-                        MapPolyline(coordinates: visibleRoute)
-                            .stroke(LocusTheme.accent, lineWidth: 5)
+                    ForEach(overlay.lines) { line in
+                        MapPolyline(coordinates: line.coordinates)
+                            .stroke(line.color, lineWidth: 5)
+                    }
+                    ForEach(overlay.markers) { marker in
+                        Annotation(marker.title, coordinate: marker.coordinate) {
+                            Image(systemName: marker.symbol)
+                                .foregroundStyle(marker.color)
+                                .background(Circle().fill(.white))
+                        }
+                        .annotationTitles(.hidden)
+                    }
+                    if liveDrive.count > 1 {
+                        MapPolyline(coordinates: liveDrive).stroke(.purple, lineWidth: 4)
                     }
                     if drawnPath.count > 1 {
                         MapPolyline(coordinates: drawnPath)
@@ -187,11 +201,7 @@ struct MapHomeView: View {
             guard let url = note.object as? URL else { return }
             importGPX(url)
         }
-        .fileImporter(isPresented: $showGPXImporter, allowedContentTypes: [.xml, .data], allowsMultipleSelection: false) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                importGPX(url)
-            }
-        }
+        .onReceive(session.recorder.$liveCoordinates) { liveDrive = $0 }
         .sheet(isPresented: $showRouteSheet) {
             RoutePlannerSheet(
                 start: Binding(get: { routeStart }, set: { routeStart = $0; clearRoadOptions() }),
@@ -201,6 +211,7 @@ struct MapHomeView: View {
                 hints: currentHints,
                 osmStatus: osmStatus,
                 onLoadRecording: loadRecording,
+                imported: loadedRecording?.id == importedID ? loadedRecording : nil,
                 roadRoutes: roadRoutes,
                 useEstimatedPace: $useEstimatedPace,
                 onApplyMapPace: applyMapPace,
@@ -228,6 +239,11 @@ struct MapHomeView: View {
                 }
             )
             .presentationDetents([.medium, .large])
+            .fileImporter(isPresented: $showGPXImporter, allowedContentTypes: [.xml, .data], allowsMultipleSelection: false) { result in
+                if case .success(let urls) = result, let url = urls.first {
+                    importGPX(url)
+                }
+            }
         }
     }
 
@@ -254,7 +270,7 @@ struct MapHomeView: View {
         let count = routeCoords.count - 1
         if let loadedFlight { return loadedFlight }
         if let loadedRecording, selectedRoadRoute == nil {
-            return RouteSpeedHints(recordedMPH: loadedRecording.segmentMPH).validated(segmentCount: count)
+            return RouteSpeedHints(recordedMPH: loadedRecording.segmentMPH, stops: loadedRecording.stops).validated(segmentCount: count)
         }
         return OSMRouteMatcher.merge(profile: osmProfile, mapKitClasses: selectedRoadRoute?.roadClasses,
                                      segmentCount: count).validated(segmentCount: count)
@@ -316,6 +332,62 @@ struct MapHomeView: View {
 
     private var visibleRoute: [CLLocationCoordinate2D] {
         session.routePlaybackActive ? session.activeRouteCoordinates : routeCoords
+    }
+
+    private struct LineRun: Identifiable {
+        let id: Int
+        let coordinates: [CLLocationCoordinate2D]
+        let color: Color
+    }
+
+    private struct StopMarker: Identifiable {
+        let id: Int
+        let coordinate: CLLocationCoordinate2D
+        let title: String
+        let symbol: String
+        let color: Color
+    }
+
+    private var routeOverlay: (lines: [LineRun], markers: [StopMarker]) {
+        let path = visibleRoute
+        guard path.count > 1 else { return ([], []) }
+        let hints = session.routePlaybackActive ? session.activeRouteHints : currentHints
+        var markers: [StopMarker] = []
+        if let stops = hints.stops, !stops.isEmpty {
+            let geometry = RouteGeometry(path.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) })
+            for (i, stop) in stops.enumerated() {
+                guard let point = geometry.point(atDistance: stop.distance) else { continue }
+                let coordinate = CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)
+                let style: (String, String, Color)
+                switch stop.kind {
+                case .trafficSignal: style = ("Traffic light", "light.beacon.max", .orange)
+                case .stopSign: style = ("Stop sign", "octagon.fill", .red)
+                case .recordedStop: style = ("Recorded stop", "pause.circle.fill", .indigo)
+                }
+                markers.append(StopMarker(id: i, coordinate: coordinate, title: style.0, symbol: style.1, color: style.2))
+            }
+        }
+        let single = [LineRun(id: 0, coordinates: path, color: LocusTheme.accent)]
+        guard hints.altitudes == nil,
+              hints.recordedMPH != nil || hints.speedLimitMPH != nil || hints.roadClasses != nil else {
+            return (single, markers)
+        }
+        var lines: [LineRun] = []
+        let colors: [Color] = [.green, .blue, .orange, .red]
+        var start = 0, previous = -1
+        for i in 0..<(path.count - 1) {
+            let mph = SegmentSpeeds.mph(segment: i, source: session.routeSpeedSource, hints: hints,
+                                        roadMPH: session.roadMPH, targetMPH: session.speedMPH)
+            let bucket = mph < 30 ? 0 : mph < 45 ? 1 : mph < 60 ? 2 : 3
+            if i > 0 && previous != bucket {
+                lines.append(LineRun(id: start, coordinates: Array(path[start...i]), color: colors[previous]))
+                if lines.count >= 300 { return (single, markers) }
+                start = i
+            }
+            previous = bucket
+        }
+        lines.append(LineRun(id: start, coordinates: Array(path[start...]), color: colors[previous]))
+        return (lines, markers)
     }
 
     private var topChrome: some View {
@@ -681,7 +753,14 @@ struct MapHomeView: View {
 
     private func importGPX(_ url: URL) {
         do {
-            let coords = try GPXCodec.parse(url)
+            let samples = try GPXCodec.parse(url)
+            if let timed = GPXCodec.recording(samples, name: url.deletingPathExtension().lastPathComponent) {
+                importedID = timed.id
+                loadRecording(timed)
+                showRouteSheet = true
+                return
+            }
+            let coords = samples.map { CLLocationCoordinate2D(latitude: $0.point.latitude, longitude: $0.point.longitude) }
             clearRoadOptions()
             routeWaypoints.removeAll()
             useEstimatedPace = false
@@ -704,14 +783,23 @@ struct MapHomeView: View {
             session.lastError = "Nothing to export."
             return
         }
-        let gpx = GPXCodec.export(path)
+        let points = path.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) }
+        let gpx = GPXCodec.export(points, name: loadedRecording?.name ?? "RimoSpoof Route",
+                                  hints: routeCoords.isEmpty ? .none : currentHints)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("RimoSpoof-Route.gpx")
         do {
             try gpx.data(using: .utf8)?.write(to: url)
             let av = UIActivityViewController(activityItems: [url], applicationActivities: nil)
             if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
                let root = scene.keyWindow?.rootViewController {
-                root.present(av, animated: true)
+                var presenter = root
+                while let presented = presenter.presentedViewController { presenter = presented }
+                if let popover = av.popoverPresentationController {
+                    popover.sourceView = presenter.view
+                    popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY,
+                                                width: 1, height: 1)
+                }
+                presenter.present(av, animated: true)
             }
         } catch {
             session.lastError = error.localizedDescription

@@ -34,7 +34,7 @@ struct ScheduledRoute: Codable, Identifiable {
     var distance: Double { RouteTiming.segmentLengths(points).reduce(0, +) }
     var duration: TimeInterval {
         let selected = source
-        let waits = travelMode == "fly" || selected == .recorded ? 0 : SegmentSpeeds.expectedStopSeconds(stops: stops, after: 0)
+        let waits = SegmentSpeeds.expectedStopSeconds(stops: stops, after: -1)
         return waits + SegmentSpeeds.seconds(lengths: RouteTiming.segmentLengths(points), fromSegment: 0,
                                      distanceInSegment: 0) { index in
             SegmentSpeeds.mph(segment: index, source: selected, hints: hints,
@@ -43,7 +43,7 @@ struct ScheduledRoute: Codable, Identifiable {
     }
 
     var isValid: Bool {
-        (2...10_000).contains(points.count) && points.allSatisfy(\.isValid)
+        points.count >= 2 && points.allSatisfy(\.isValid)
             && startsAt.timeIntervalSinceReferenceDate.isFinite
             && speedMPH.isFinite && MovementSpeed.mphRange.contains(speedMPH)
             && ["walk", "run", "cycle", "drive", "fly"].contains(travelMode)

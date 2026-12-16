@@ -3,6 +3,11 @@ import SwiftUI
 struct UpdateLogView: View {
     var body: some View {
         List {
+            Section("1.7.0") {
+                item("Drive recording", "Replay real stops, see your route as you drive and recover unfinished recordings. Record up to 40,000 points.", "record.circle")
+                item("GPX timing", "Save timed imports as recordings and export speeds as timestamps with flight elevations.", "clock")
+                item("Route map", "See speed bands and stop markers. Long routes simplify automatically for scheduling.", "map")
+            }
             Section("1.6.0") {
                 item("Flights", "Build and schedule flights between airports. Install the updated Native Speed helper for altitude and speeds up to 350 m/s.", "airplane")
                 item("Smoother routes", "Slow down before curves and slower roads. Speed variation now changes gradually.", "speedometer")

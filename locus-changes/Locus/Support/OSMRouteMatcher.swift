@@ -127,13 +127,20 @@ enum OSMRouteMatcher {
     }
 
     static func simplify(_ points: [RoutePoint], toleranceMeters: Double) -> [RoutePoint] {
-        guard points.count > 2 else { return points }
+        return simplifiedIndices(points, toleranceMeters: toleranceMeters).map { points[$0] }
+    }
+
+    static func simplifiedIndices(_ points: [RoutePoint], toleranceMeters: Double,
+                                  anchors: [Int]? = nil) -> [Int] {
+        guard points.count > 2 else { return Array(points.indices) }
         let xy = points.map(projection(latitude: points[0].latitude))
         let last = points.count - 1
         var keep = Array(repeating: false, count: points.count)
         keep[0] = true
         keep[last] = true
-        var stack = [(0, last)]
+        let required = anchors ?? [0, last]
+        for index in required { keep[index] = true }
+        var stack = Array(zip(required, required.dropFirst()))
         while let (lo, hi) = stack.popLast() {
             let line = Line(xy[lo], xy[hi])
             var maximum = max(0, toleranceMeters)
@@ -151,7 +158,7 @@ enum OSMRouteMatcher {
                 stack.append((split, hi))
             }
         }
-        return points.indices.filter { keep[$0] }.map { points[$0] }
+        return points.indices.filter { keep[$0] }
     }
 
     private struct Cell: Hashable {

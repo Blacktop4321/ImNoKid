@@ -1,5 +1,12 @@
 # RimoSpoof update log
 
+## 1.7.0 (build 14)
+
+- Record up to 40,000 fixes with measured stops, a live trace and automatic recovery from local snapshots.
+- Simplify long recordings and schedules while retaining stop locations and segment speed data.
+- Import timed GPX tracks and routes, save them as recordings and export timestamps and flight elevations.
+- Show planned speed bands, signals, signs and recorded pauses on the map. Stops apply to every speed source.
+
 ## 1.6.0 (build 13)
 
 - Location sends and clears run in the background so slow connections leave the controls responsive.

@@ -9,6 +9,7 @@ struct RouteFeatureChecks {
     static func main() throws {
         checkProfiles()
         checkRecording()
+        try checkDriveFeatures()
         let legacy = """
         {"id":"FD9877E7-60F8-4FEF-A19C-BD88EA106E10","name":"Old drive",
          "points":[{"latitude":0,"longitude":0},{"latitude":0,"longitude":1}],
@@ -36,14 +37,14 @@ struct RouteFeatureChecks {
         close(drive.duration, RouteTiming.seconds(distance: drive.distance, speedMPH: 25) + 13.5)
         old.recordedMPH = [18]
         old.speedSource = "recorded"
-        close(old.duration, RouteTiming.seconds(distance: old.distance, speedMPH: 18))
+        close(old.duration, RouteTiming.seconds(distance: old.distance, speedMPH: 18) + 13.5)
         old.travelMode = "fly"
         old.recordedMPH = [530]
         old.altitudes = [0, 11000]
         let flightData = try JSONEncoder().encode(old)
         let flight = try JSONDecoder().decode(ScheduledRoute.self, from: flightData)
         precondition(flight.isValid && flight.hints == old.hints)
-        close(flight.duration, flight.distance / (530 * 0.44704))
+        close(flight.duration, flight.distance / (530 * 0.44704) + 13.5)
         old.altitudes = [0]
         precondition(!old.isValid)
         old.altitudes = nil
@@ -123,6 +124,97 @@ struct RouteFeatureChecks {
         close(MovementSpeed.ramped(current: 5, target: 20, elapsed: 2), 10)
         close(MovementSpeed.ramped(current: 20, target: 5, elapsed: 2), 13)
         close(MovementSpeed.ramped(current: 5, target: 6, elapsed: 2), 6)
+    }
+
+    static func checkDriveFeatures() throws {
+        func fix(_ i: Int, _ seconds: Double, _ speed: Double) -> RecordedFix {
+            RecordedFix(latitude: Double(i) / 1000, longitude: 0,
+                        timestamp: Date(timeIntervalSince1970: seconds), speed: speed, horizontalAccuracy: 5)
+        }
+        for duration in [1.0, 30, 600] {
+            var state = RecordingAccumulator()
+            precondition(state.add(fix(0, 0, 10)))
+            precondition(state.add(fix(1, 10, 10)))
+            let position = state.distance
+            precondition(!state.add(fix(1, 11, 0)))
+            precondition(!state.add(fix(1, 11 + duration, 0)))
+            let data = try JSONEncoder().encode(state)
+            var resumed = try JSONDecoder().decode(RecordingAccumulator.self, from: data)
+            precondition(resumed.fixes == state.fixes && resumed.distance == position)
+            precondition(resumed.add(fix(2, 21 + duration, 10)))
+            if duration < 2 {
+                precondition(resumed.stops.isEmpty)
+            } else {
+                let stop = RouteStop(distance: position, kind: .recordedStop, fixedWait: min(duration, 300))
+                precondition(resumed.stops == [stop])
+                close(stop.waitSeconds(roll: 0, fraction: 1), min(duration, 300))
+            }
+        }
+        let invalidWaits: [Double?] = [nil, -1, 301, Double.infinity, Double.nan]
+        for value in invalidWaits {
+            let stop = RouteStop(distance: 1, kind: .recordedStop, fixedWait: value)
+            precondition(RouteSpeedHints(stops: [stop]).validated(segmentCount: 1).stops == nil)
+        }
+        let points = (0...100).map { fix($0, 0, 1).point }
+        let speeds = (0..<100).map { $0.isMultiple(of: 2) ? 10.0 : 30.0 }
+        let original = RecordedRoute(name: "Old", recordedAt: Date(), points: points, segmentMPH: speeds)
+        let legacy = try JSONDecoder().decode(RecordedRoute.self, from: JSONEncoder().encode(original))
+        precondition(legacy.stops == nil && legacy.isValid)
+        let middle = original.distance / 2
+        precondition(RouteGeometry.point(atDistance: 0, points: points) == points.first)
+        precondition(RouteGeometry.point(atDistance: original.distance, points: points) == points.last)
+        close(RouteGeometry.point(atDistance: middle, points: points)!.latitude, 0.05)
+        let stop = RouteStop(distance: middle, kind: .recordedStop, fixedWait: 30)
+        var limits = Array<Double?>(repeating: nil, count: 100)
+        limits[2] = 40
+        limits[20] = 25
+        let hints = RouteSpeedHints(recordedMPH: speeds, speedLimitMPH: limits, stops: [stop])
+        let thin = RouteThinning.thin(points: points, hints: hints, maxPoints: 5)
+        precondition(thin.points.count <= 5 && thin.points.first == points.first && thin.points.last == points.last)
+        precondition(thin.points.contains(points[50]))
+        precondition(thin.hints.speedLimitMPH! == [25, nil])
+        precondition(abs(thin.hints.stops![0].distance - middle) < 5)
+        let reduced = RecordedRoute(name: "New", recordedAt: Date(), points: thin.points,
+                                    segmentMPH: thin.hints.recordedMPH!, stops: thin.hints.stops)
+        precondition(abs(reduced.duration - 30 - original.duration) < original.duration * 0.005)
+
+        let long = (0...10_000).map { RoutePoint(latitude: Double($0) / 100_000, longitude: 0) }
+        let longSpeeds = Array(repeating: 20.0, count: long.count - 1)
+        let longDrive = RouteRecording.build(name: "Long", recordedAt: Date(), points: long,
+                                             speeds: longSpeeds, stops: [])!
+        precondition(longDrive.points.count <= 10_000 && longDrive.points.last == long.last)
+        var partial = points.prefix(10).enumerated().map { index, point in
+            GPXCodec.Sample(point: point, time: Date(timeIntervalSince1970: Double(index) * 10))
+        }
+        partial[1].time = Date(timeIntervalSince1970: 999)
+        precondition(GPXCodec.recording(partial, name: "90%") != nil)
+        partial[3].time = nil
+        precondition(GPXCodec.recording(partial, name: "80%") == nil)
+
+        let xml = """
+        <gpx><bounds minlat="0" minlon="0"/><rte>
+        <rtept lon='0' lat="0"><ele>15</ele><time>2026-01-01T00:00:00Z</time></rtept>
+        <rtept lat='0' lon="0"><time>2026-01-01T00:00:03.250Z</time></rtept>
+        <rtept lat='0.001' lon='0'><time>2026-01-01T00:00:13.250Z</time></rtept>
+        </rte></gpx>
+        """
+        let samples = try GPXCodec.parse(Data(xml.utf8))
+        precondition(samples.count == 3 && samples[0].ele == 15)
+        let drive = GPXCodec.recording(samples, name: "A&B")!
+        close(drive.duration, 13.25)
+        close(drive.stops![0].expectedWait, 3.25)
+        let profile = RouteSpeedHints(recordedMPH: drive.segmentMPH, stops: drive.stops, altitudes: [15, 20])
+        let exported = GPXCodec.export(drive.points, name: drive.name, hints: profile, start: drive.recordedAt)
+        precondition(exported.contains("A&amp;B"))
+        let parsed = try GPXCodec.parse(Data(exported.utf8))
+        precondition(parsed.map(\.time) == samples.map(\.time) && parsed.last?.ele == 20)
+
+        // A slow walk sampled every 5 s (7 m apart) has no stops.
+        let walk = (0..<20).map { i in
+            GPXCodec.Sample(point: RoutePoint(latitude: Double(i) * 7 / 111_195, longitude: 0),
+                            time: Date(timeIntervalSince1970: Double(i) * 5))
+        }
+        precondition(GPXCodec.recording(walk, name: "Walk")!.stops?.isEmpty != false)
     }
 
     static func checkRecording() {

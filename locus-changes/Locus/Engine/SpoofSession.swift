@@ -240,9 +240,9 @@ final class SpoofSession: ObservableObject {
         let target = speedMPH
         let speeds = roadSpeedMPH
         var waits = 0.0
-        if travelMode != .fly, hints.altitudes == nil, hints.availableSource(source) != .recorded, let stops = hints.stops {
+        if let stops = hints.stops {
             let position = lengths.prefix(segment).reduce(traveled, +)
-            waits = SegmentSpeeds.expectedStopSeconds(stops: stops, after: position)
+            waits = SegmentSpeeds.expectedStopSeconds(stops: stops, after: position == 0 ? -1 : position)
         }
         return waits + SegmentSpeeds.seconds(lengths: lengths, fromSegment: segment, distanceInSegment: traveled) {
             let mph = SegmentSpeeds.mph(segment: $0, source: source, hints: hints,
@@ -486,8 +486,7 @@ final class SpoofSession: ObservableObject {
                     continue
                 }
                 let traveled = progress.totalDistance - progress.remainingDistance
-                let usesStops = heights == nil && self.travelMode != .fly && !stops.isEmpty
-                    && self.activeRouteHints.availableSource(self.routeSpeedSource) != .recorded
+                let usesStops = !stops.isEmpty
                 var brakingDistance: Double?
                 if usesStops, nextStopIndex < stops.count {
                     let stop = stops[nextStopIndex]
@@ -497,8 +496,8 @@ final class SpoofSession: ObservableObject {
                         nextStopWait = nil
                         continue
                     }
-                    let wait = nextStopWait ?? RouteStop.waitSeconds(
-                        kind: stop.kind, roll: Double.random(in: 0...1), fraction: Double.random(in: 0...1))
+                    let wait = nextStopWait ?? (stop.kind == .recordedStop ? stop.expectedWait :
+                        stop.waitSeconds(roll: Double.random(in: 0...1), fraction: Double.random(in: 0...1)))
                     nextStopWait = wait
                     if wait > 0, gap <= 1 {
                         guard await self.holdStop(seconds: wait, generation: generation, pairing: pairing) else { return }
@@ -586,6 +585,15 @@ final class SpoofSession: ObservableObject {
                 guard self.routeGeneration == generation else { return }
                 if self.status.isDropped || self.status == .idle { return }
             }
+            // A timed GPX can include a pause at the final coordinate.
+            for stop in stops.dropFirst(nextStopIndex) where abs(stop.distance - progress.totalDistance) <= 1 {
+                let wait = nextStopWait ?? stop.waitSeconds(roll: Double.random(in: 0...1),
+                                                            fraction: Double.random(in: 0...1))
+                nextStopWait = nil
+                if wait > 0 {
+                    guard await self.holdStop(seconds: wait, generation: generation, pairing: pairing) else { return }
+                }
+            }
         }
     }
 
@@ -668,15 +676,18 @@ final class SpoofSession: ObservableObject {
             return false
         }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let input = coordinates.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) }
+        let reduced = RouteThinning.thin(points: input, hints: hints, maxPoints: 10_000)
+        let hints = reduced.hints
         let route = ScheduledRoute(name: trimmed.isEmpty ? "Scheduled route" : trimmed,
-            points: coordinates.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) },
+            points: reduced.points,
             startsAt: startsAt, speedMPH: speedMPH, variationEnabled: speedVariationEnabled,
             travelMode: travelMode.rawValue, injectionMode: injectionMode.rawValue,
             roadClasses: hints.roadClasses, recordedMPH: hints.recordedMPH,
             speedSource: routeSpeedSource.rawValue, roadSpeedMPH: roadSpeedSettings,
             speedLimitMPH: hints.speedLimitMPH, stops: hints.stops, altitudes: hints.altitudes)
         guard route.isValid else {
-            lastError = "Use a valid route with 2–10,000 points and two different locations."
+            lastError = "Choose a route with at least two distinct valid locations."
             return false
         }
         scheduledRoutes.append(route)

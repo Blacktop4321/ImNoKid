@@ -1,4 +1,4 @@
-RIMOSPOOF 1.6.0
+RIMOSPOOF 1.7.0
 
 FLIGHTS
 Choose Fly, set airport pins at least 20 km apart and tap Build flight.
@@ -10,7 +10,7 @@ Enable Realistic GPS jitter under Speed for drifting position error during
 routes and joystick movement. The new helper also varies horizontal accuracy.
 
 INSTALL / UPDATE
-Sign RimoSpoof-1.6.0-unsigned.ipa with your usual sideloading tool and install it.
+Sign RimoSpoof-1.7.0-unsigned.ipa with your usual sideloading tool and install it.
 Use the same Apple account and bundle identifier as the previous Locus install
 to install as an update. Do not delete the old app first if you want to keep its
 pairing file, favorites, and recents. The app now appears as RimoSpoof.
@@ -35,7 +35,7 @@ road types. These estimates do not indicate posted limits. Choose Target
 to use one speed or the Apple Maps average. Schedules save your speed settings.
 
 OPENSTREETMAP SPEED LIMITS AND STOPS
-In Drive mode, routes, drawn paths and GPX imports look up OpenStreetMap
+In Drive mode, routes, drawn paths and untimed GPX imports look up OpenStreetMap
 road data. The Speed section reports coverage: the share of the route with
 posted limits and the number of traffic lights and stop signs. Road type
 playback uses posted limits where known and your road-type speeds elsewhere.
@@ -51,7 +51,10 @@ and tap Start recording. Allow Always location access and keep RimoSpoof
 running. Once parked, enter a name and tap Stop and save, or choose Discard.
 Tap Load to use the original points and recorded speeds. Choose Target to
 override them. The app saves up to 20 drives locally and automatically saves
-at 10,000 points. Swipe a saved recording to delete it.
+at 40,000 points. Recorded pauses replay for up to five minutes each.
+Reopen the app after an interruption to recover the latest valid snapshot.
+Timed GPX imports offer Save to recordings. Exports include timestamps
+for recordings and flights, plus flight elevations. Swipe a saved recording to delete it.
 
 ROUTE TIME
 Open Routes, build a road route, draw a path, or import GPX. The Route estimate
@@ -68,7 +71,8 @@ the phone awake, and the required location connection available for auto-start.
 If the app is inactive or another route/joystick is active, the schedule waits
 for Start now. Schedules survive reopening and can be cancelled in Routes or
 Settings > Scheduled routes. Allow notifications for reminders when closed.
-There are up to 10 scheduled routes; each can contain up to 10,000 points.
+Save up to 10 schedules. Long paths simplify to 10,000 points unless
+preserving every stop requires more points.
 
 AUTO-STOP AND BIKE ROUTES
 Choose a duration in Settings > Auto-stop before starting. The countdown

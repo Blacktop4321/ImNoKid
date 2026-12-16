@@ -51,19 +51,38 @@ enum RouteSpeedSource: String, Codable, CaseIterable, Identifiable {
 }
 
 struct RouteStop: Codable, Equatable {
-    enum Kind: String, Codable { case trafficSignal, stopSign }
+    enum Kind: String, Codable { case trafficSignal, stopSign, recordedStop }
     var distance: Double
     var kind: Kind
+    var fixedWait: Double? = nil
 
-    static func waitSeconds(kind: Kind, roll: Double, fraction: Double) -> Double {
+    var isValid: Bool {
+        guard distance.isFinite, distance >= 0 else { return false }
+        guard kind == .recordedStop else { return true }
+        guard let fixedWait else { return false }
+        return fixedWait.isFinite && (0...300).contains(fixedWait)
+    }
+
+    func waitSeconds(roll: Double, fraction: Double) -> Double {
+        Self.waitSeconds(kind: kind, roll: roll, fraction: fraction, fixedWait: fixedWait)
+    }
+
+    static func waitSeconds(kind: Kind, roll: Double, fraction: Double, fixedWait: Double? = nil) -> Double {
         let f = min(1, max(0, fraction))
         switch kind {
+        case .recordedStop: return fixedWait ?? 0
         case .stopSign: return 1.5 + 2.5 * f
         case .trafficSignal: return min(1, max(0, roll)) < 0.4 ? 0 : 5 + 35 * f
         }
     }
 
-    var expectedWait: Double { kind == .stopSign ? 2.75 : 13.5 }
+    var expectedWait: Double {
+        switch kind {
+        case .recordedStop: return fixedWait ?? 0
+        case .stopSign: return 2.75
+        case .trafficSignal: return 13.5
+        }
+    }
 }
 
 struct RouteSpeedHints: Equatable {
@@ -93,7 +112,7 @@ struct RouteSpeedHints: Equatable {
             result.speedLimitMPH = nil
         }
         if let stops {
-            result.stops = stops.allSatisfy { $0.distance.isFinite && $0.distance >= 0 }
+            result.stops = stops.allSatisfy { $0.isValid }
                 ? stops.sorted { $0.distance < $1.distance } : nil
         }
         return result

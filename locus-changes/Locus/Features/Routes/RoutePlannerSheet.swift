@@ -9,6 +9,7 @@ struct RoutePlannerSheet: View {
     var hints: RouteSpeedHints
     var osmStatus: String?
     var onLoadRecording: (RecordedRoute) -> Void
+    var imported: RecordedRoute?
     var roadRoutes: [RoadRoute]
     @Binding var useEstimatedPace: Bool
     var onApplyMapPace: () -> Void
@@ -100,7 +101,11 @@ struct RoutePlannerSheet: View {
                 }
                 MovementSpeedControls(onManualChange: { useEstimatedPace = false })
             }
-            if source != .recorded, hints.stops?.isEmpty == false {
+            if hints.stops?.contains(where: { $0.kind == .recordedStop }) == true {
+                Text("Recorded pauses replay with any speed source.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if hints.stops?.contains(where: { $0.kind != .recordedStop }) == true {
                 Text("Stops fully at stop signs. Traffic lights are random: about 40% green, otherwise a 5–40 second red.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -217,7 +222,7 @@ struct RoutePlannerSheet: View {
                     }
                 }
 
-                RecordingSection(recorder: session.recorder, onLoad: onLoadRecording)
+                RecordingSection(recorder: session.recorder, imported: imported, onLoad: onLoadRecording)
 
                 Section {
                     Text("Travel mode selects roads or footpaths. The joystick always uses target speed at full movement. Turn on speed variation for changes of up to 10%.")
@@ -265,13 +270,17 @@ struct RoutePlannerSheet: View {
 
 private struct RecordingSection: View {
     @ObservedObject var recorder: RouteRecorder
+    var imported: RecordedRoute?
     var onLoad: (RecordedRoute) -> Void
     @EnvironmentObject private var session: SpoofSession
 
     var body: some View {
         Section("Record a real route") {
+            if let imported, !recorder.savedRoutes.contains(where: { $0.id == imported.id }) {
+                Button("Save to recordings") { recorder.save(imported) }
+            }
             if recorder.isRecording {
-                LabeledContent("Points", value: String(recorder.fixCount))
+                LabeledContent("Points", value: "\(recorder.fixCount) · \(recorder.stopCount) stops")
                 LabeledContent("Distance", value: RouteTiming.distanceText(recorder.recordedDistance))
                 if let start = recorder.startedAt {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -294,7 +303,7 @@ private struct RecordingSection: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(route.name)
-                            Text("\(RouteTiming.distanceText(route.distance)) · \(RouteTiming.durationText(route.duration)) · \(route.averageMPH, specifier: "%.1f") mph")
+                            Text("\(route.stops?.count ?? 0) stops · \(RouteTiming.distanceText(route.distance)) · \(RouteTiming.durationText(route.duration)) · \(route.averageMPH, specifier: "%.1f") mph")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
