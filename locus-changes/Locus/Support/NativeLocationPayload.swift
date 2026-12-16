@@ -7,10 +7,21 @@ struct NativeLocationPayload: Codable {
     let speed: Double
     let course: Double
 
-    init?(latitude: Double, longitude: Double, speed: Double, course: Double) {
+    let altitude: Double?
+    let horizontalAccuracy: Double?
+    let verticalAccuracy: Double?
+
+    init?(latitude: Double, longitude: Double, speed: Double, course: Double,
+          altitude: Double? = nil, horizontalAccuracy: Double? = nil, verticalAccuracy: Double? = nil) {
+        if let altitude, !(-500...20000).contains(altitude) { return nil }
+        if let horizontalAccuracy, !(1...200).contains(horizontalAccuracy) { return nil }
+        if let verticalAccuracy, verticalAccuracy != -1, !(1...200).contains(verticalAccuracy) { return nil }
+        self.altitude = altitude
+        self.horizontalAccuracy = horizontalAccuracy
+        self.verticalAccuracy = verticalAccuracy
         guard latitude.isFinite, (-90...90).contains(latitude),
               longitude.isFinite, (-180...180).contains(longitude),
-              speed.isFinite, (0...100).contains(speed),
+              speed.isFinite, (0...350).contains(speed),
               course.isFinite, course == -1 || (0..<360).contains(course) else { return nil }
         self.latitude = latitude
         self.longitude = longitude

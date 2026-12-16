@@ -29,7 +29,10 @@ custom = custom[:start] + '''+ (NSArray *)routes
 + (id<FBResponsePayload>)handleLocusCapabilities:(FBRouteRequest *)request
 {
   return FBResponseWithObject(@{
-    @"locusProtocolVersion": @1,
+    @"locusProtocolVersion": @2,
+    @"altitude": @YES,
+    @"accuracy": @YES,
+    @"maxSpeed": @350,
     @"speed": @YES,
     @"course": @YES,
     @"motion": @NO,
@@ -37,7 +40,10 @@ custom = custom[:start] + '''+ (NSArray *)routes
 }
 
 ''' + custom[end:]
-custom = custom.replace('#import <CoreLocation/CoreLocation.h>', '#import <CoreLocation/CoreLocation.h>\n#import <math.h>')
+if '#import <CoreLocation/CoreLocation.h>' not in custom:
+    raise RuntimeError("Missing CoreLocation import")
+if '#import <math.h>' not in custom:
+    custom = custom.replace('#import <CoreLocation/CoreLocation.h>', '#import <CoreLocation/CoreLocation.h>\n#import <math.h>')
 custom = replace_method(custom, "handleGetSimulatedLocation:(FBRouteRequest *)request",
                         "handleSetSimulatedLocation:(FBRouteRequest *)request", '''
 + (id<FBResponsePayload>)handleGetSimulatedLocation:(FBRouteRequest *)request
@@ -50,6 +56,7 @@ custom = replace_method(custom, "handleGetSimulatedLocation:(FBRouteRequest *)re
   return FBResponseWithObject(@{
     @"latitude": location ? @(location.coordinate.latitude) : NSNull.null,
     @"longitude": location ? @(location.coordinate.longitude) : NSNull.null,
+    @"altitude": location ? @(location.altitude) : NSNull.null,
     @"speed": location ? @(location.speed) : NSNull.null,
     @"course": location ? @(location.course) : NSNull.null,
     @"speedAccuracy": location ? @(location.speedAccuracy) : NSNull.null,
@@ -60,6 +67,18 @@ custom = replace_method(custom, "handleSetSimulatedLocation:(FBRouteRequest *)re
                         "handleClearSimulatedLocation:(FBRouteRequest *)request", '''
 + (id<FBResponsePayload>)handleSetSimulatedLocation:(FBRouteRequest *)request
 {
+  for (NSString *key in @[@"latitude", @"longitude", @"speed", @"course", @"altitude", @"horizontalAccuracy", @"verticalAccuracy"]) {
+    id value = request.arguments[key];
+    if (value && (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID())) {
+      return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:@"Location fields must be numeric" traceback:nil]);
+    }
+  }
+  NSNumber *altitude = request.arguments[@"altitude"];
+  NSNumber *horizontal = request.arguments[@"horizontalAccuracy"];
+  NSNumber *vertical = request.arguments[@"verticalAccuracy"];
+  double height = altitude.doubleValue;
+  double hAcc = horizontal ? horizontal.doubleValue : 5.;
+  double vAcc = vertical ? vertical.doubleValue : (altitude ? 10. : -1.);
   NSNumber *latitude = request.arguments[@"latitude"];
   NSNumber *longitude = request.arguments[@"longitude"];
   NSNumber *speed = request.arguments[@"speed"];
@@ -74,15 +93,18 @@ custom = replace_method(custom, "handleSetSimulatedLocation:(FBRouteRequest *)re
   double heading = course.doubleValue;
   if (!isfinite(lat) || lat < -90. || lat > 90.
       || !isfinite(lon) || lon < -180. || lon > 180.
-      || !isfinite(velocity) || velocity < 0. || velocity > 100.
+      || !isfinite(velocity) || velocity < 0. || velocity > 350.
+      || !isfinite(height) || height < -500. || height > 20000.
+      || !isfinite(hAcc) || hAcc < 1. || hAcc > 200.
+      || !isfinite(vAcc) || (vAcc != -1. && (vAcc < 1. || vAcc > 200.))
       || !isfinite(heading) || (heading != -1. && (heading < 0. || heading >= 360.))) {
     return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:@"Location fields are out of range" traceback:nil]);
   }
   CLLocation *location = [[CLLocation alloc]
       initWithCoordinate:CLLocationCoordinate2DMake(lat, lon)
-      altitude:0.
-      horizontalAccuracy:5.
-      verticalAccuracy:-1.
+      altitude:height
+      horizontalAccuracy:hAcc
+      verticalAccuracy:vAcc
       course:heading
       courseAccuracy:(heading < 0. ? -1. : 5.)
       speed:velocity
@@ -95,7 +117,6 @@ custom = replace_method(custom, "handleSetSimulatedLocation:(FBRouteRequest *)re
   return FBResponseWithOK();
 }
 ''')
-custom_path.write_text(custom)
 
 server_path = root / "WebDriverAgentLib/Routing/FBWebServer.m"
 server = server_path.read_text()
@@ -110,9 +131,14 @@ replacements = {
     '  [self.server setDefaultHeader:@"Access-Control-Allow-Origin" value:@"*"];\n': '',
     '  [self.server setDefaultHeader:@"Access-Control-Allow-Headers" value:@"Content-Type, X-Requested-With"];\n': '',
 }
-for original, replacement in replacements.items():
-    if original not in server:
-        raise RuntimeError(f"Pinned WebDriverAgent no longer matches: {original}")
-    server = server.replace(original, replacement, 1)
+if all(original not in server for original in replacements):
+    if not all(value in server for value in replacements.values() if value):
+        raise RuntimeError("Missing pinned WebDriverAgent server settings")
+else:
+    for original, replacement in replacements.items():
+        if original not in server:
+            raise RuntimeError(f"Pinned WebDriverAgent no longer matches: {original}")
+        server = server.replace(original, replacement, 1)
+custom_path.write_text(custom)
 server_path.write_text(server)
-print("Patched native speed, course, strict field validation, location-only routes, and loopback binding.")
+print("Patched protocol v2 speed (350 m/s), altitude, accuracy, course, strict field validation, location-only routes, and loopback binding.")

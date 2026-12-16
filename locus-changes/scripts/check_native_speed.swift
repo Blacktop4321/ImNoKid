@@ -8,6 +8,15 @@ struct NativeSpeedChecks {
         let moving = NativeLocationPayload(latitude: 40, longitude: -74, speed: speed, course: 90)!
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(moving)) as! [String: Double]
         precondition(json["speed"] == speed && json["course"] == 90)
+        precondition(json.count == 4)
+        let flight = NativeLocationPayload(latitude: 0, longitude: 0, speed: 350, course: 0,
+                                           altitude: 20000, horizontalAccuracy: 1, verticalAccuracy: -1)!
+        let fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(flight)) as! [String: Double]
+        precondition(fields["altitude"] == 20000 && fields["horizontalAccuracy"] == 1 && fields["verticalAccuracy"] == -1)
+        precondition(NativeLocationPayload(latitude: 0, longitude: 0, speed: 351, course: 0) == nil)
+        precondition(NativeLocationPayload(latitude: 0, longitude: 0, speed: 0, course: 0, altitude: -501) == nil)
+        precondition(NativeLocationPayload(latitude: 0, longitude: 0, speed: 0, course: 0, horizontalAccuracy: 201) == nil)
+        precondition(NativeLocationPayload(latitude: 0, longitude: 0, speed: 0, course: 0, verticalAccuracy: 0) == nil)
         let resting = NativeLocationPayload(latitude: 40, longitude: -74, speed: 0, course: -1)!
         precondition(resting.speed == 0 && resting.course == -1)
         precondition(NativeLocationPayload(latitude: 91, longitude: 0, speed: 1, course: 0) == nil)

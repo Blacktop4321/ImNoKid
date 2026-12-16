@@ -3,6 +3,12 @@ import SwiftUI
 struct UpdateLogView: View {
     var body: some View {
         List {
+            Section("1.6.0") {
+                item("Flights", "Build and schedule flights between airports. Install the updated Native Speed helper for altitude and speeds up to 350 m/s.", "airplane")
+                item("Smoother routes", "Slow down before curves and slower roads. Speed variation now changes gradually.", "speedometer")
+                item("Realistic GPS", "Turn on drifting position error and varying accuracy in the planner.", "location")
+                item("Responsive controls", "The map and controls stay responsive while location updates are in progress.", "hand.tap")
+            }
             Section("1.5.0") {
                 item("OpenStreetMap road data", "Drive using mapped speed limits and road types on Apple Maps routes, drawn paths, and GPX imports. Turn off public Overpass queries in the Speed section.", "map")
                 item("Traffic lights and stop signs", "Brake for mapped stops and simulated red lights. Trip estimates and scheduled drives include expected waits.", "stop.circle")

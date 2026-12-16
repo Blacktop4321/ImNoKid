@@ -3,6 +3,13 @@ import Foundation
 enum MovementSpeed {
     static let metersPerSecondPerMPH = 0.44704
     static let mphRange: ClosedRange<Double> = 0.5...200
+    static let segmentMPHRange: ClosedRange<Double> = 0.5...700
+
+    static func normalizedSegmentMPH(_ value: Double) -> Double {
+        guard value.isFinite else { return segmentMPHRange.lowerBound }
+        return min(segmentMPHRange.upperBound, max(segmentMPHRange.lowerBound, value))
+    }
+
     static let maximumStepSeconds = 0.5
 
     static let comfortableBraking = 2.5

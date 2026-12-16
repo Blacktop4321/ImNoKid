@@ -5,7 +5,7 @@ import UIKit
 import UserNotifications
 
 enum TravelMode: String, CaseIterable, Identifiable {
-    case walk, run, cycle, drive
+    case walk, run, cycle, drive, fly
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum TravelMode: String, CaseIterable, Identifiable {
         case .run: return "Run"
         case .cycle: return "Cycle"
         case .drive: return "Drive"
+        case .fly: return "Fly"
         }
     }
 
@@ -24,6 +25,7 @@ enum TravelMode: String, CaseIterable, Identifiable {
         case .run: return "figure.run"
         case .cycle: return "bicycle"
         case .drive: return "car.fill"
+        case .fly: return "airplane"
         }
     }
 
@@ -34,6 +36,7 @@ enum TravelMode: String, CaseIterable, Identifiable {
         case .run: return 3.3
         case .cycle: return 6.5
         case .drive: return 13.4
+        case .fly: return 230
         }
     }
 
@@ -42,6 +45,7 @@ enum TravelMode: String, CaseIterable, Identifiable {
         case .walk, .run: return .walking
         case .cycle: return .cycling
         case .drive: return .automobile
+        case .fly: return .automobile
         }
     }
 }
@@ -72,6 +76,19 @@ enum SpoofStatus: Equatable {
 @MainActor
 final class SpoofSession: ObservableObject {
     let recorder: RouteRecorder
+    @Published var realisticGPS = UserDefaults.standard.bool(forKey: "locus.realisticGPS") {
+        didSet { UserDefaults.standard.set(realisticGPS, forKey: "locus.realisticGPS") }
+    }
+    private var jitter = GPSJitter()
+    private var lastAltitude: Double?
+    private var warnedAboutHelper = false
+    private var routeCaps: [Double] = []
+    private let engineQueue = DispatchQueue(label: "locus.session.sends", qos: .userInitiated)
+    private var sendInFlight = false
+    private var pendingSends = 0
+    private var sendRevision = 0
+    private weak var currentPairing: PairingStore?
+
     @Published private(set) var activeRouteHints = RouteSpeedHints.none
     @Published var useOSMRoadData: Bool = UserDefaults.standard.object(forKey: "locus.useOSMRoadData") as? Bool ?? true {
         didSet { UserDefaults.standard.set(useOSMRoadData, forKey: "locus.useOSMRoadData") }
@@ -80,7 +97,10 @@ final class SpoofSession: ObservableObject {
     @Published var routeSpeedSource: RouteSpeedSource = RouteSpeedSource(
         rawValue: UserDefaults.standard.string(forKey: "locus.routeSpeedSource") ?? ""
     ) ?? .roadType {
-        didSet { UserDefaults.standard.set(routeSpeedSource.rawValue, forKey: "locus.routeSpeedSource") }
+        didSet {
+            UserDefaults.standard.set(routeSpeedSource.rawValue, forKey: "locus.routeSpeedSource")
+            if oldValue != routeSpeedSource { refreshCurveCaps() }
+        }
     }
     @Published private(set) var roadSpeedMPH: [RoadClass: Double] = {
         let saved = UserDefaults.standard.dictionary(forKey: "locus.roadSpeedMPH") as? [String: Double]
@@ -102,7 +122,10 @@ final class SpoofSession: ObservableObject {
     @Published var simulated: CLLocationCoordinate2D?
     @Published var travelMode: TravelMode = .walk {
         didSet {
-            if oldValue != travelMode { customSpeedMPH = nil }
+            if oldValue != travelMode {
+                customSpeedMPH = nil
+                refreshCurveCaps()
+            }
         }
     }
     @Published private var customSpeedMPH: Double? = nil
@@ -138,7 +161,7 @@ final class SpoofSession: ObservableObject {
     private var healthTimer: Timer?
     private var joystickTimer: Timer?
     private var routeTask: Task<Void, Never>?
-    private var routeGeneration: UUID?
+    private var routeGeneration = UUID()
     private var routeClockResetTime = 0.0
     private var schedulerTimer: Timer?
     private var schedulerForeground = false
@@ -168,7 +191,7 @@ final class SpoofSession: ObservableObject {
     }
 
     var speedMPH: Double {
-        get { customSpeedMPH ?? MovementSpeed.mph(forMetersPerSecond: travelMode.baseSpeed) }
+        get { customSpeedMPH ?? MovementSpeed.normalizedMPH(MovementSpeed.mph(forMetersPerSecond: travelMode.baseSpeed)) }
         set { customSpeedMPH = MovementSpeed.normalizedMPH(newValue) }
     }
 
@@ -177,7 +200,7 @@ final class SpoofSession: ObservableObject {
     }
 
     func startRecording() {
-        guard simulated == nil else {
+        guard !isBusy, simulated == nil else {
             recorder.lastError = "Stop simulating first. Recording uses this phone's real GPS."
             return
         }
@@ -197,31 +220,47 @@ final class SpoofSession: ObservableObject {
                           roadMPH: roadMPH, targetMPH: speedMPH)
     }
 
-    private func estimate(_ lengths: [Double], hints: RouteSpeedHints,
+    private func refreshCurveCaps() {
+        guard routePlaybackActive, activeRouteCoordinates.count > 1 else { return }
+        let points = activeRouteCoordinates.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) }
+        routeCaps = curveCaps(points, hints: activeRouteHints)
+    }
+
+    private func curveCaps(_ points: [RoutePoint], hints: RouteSpeedHints) -> [Double] {
+        guard travelMode != .walk, travelMode != .fly, hints.altitudes == nil,
+              hints.availableSource(routeSpeedSource) != .recorded else {
+            return Array(repeating: .infinity, count: points.count - 1)
+        }
+        return CurveSpeed.caps(points: points)
+    }
+
+    private func estimate(_ lengths: [Double], hints: RouteSpeedHints, caps: [Double],
                           segment: Int = 0, traveled: Double = 0) -> TimeInterval {
         let source = routeSpeedSource
         let target = speedMPH
         let speeds = roadSpeedMPH
         var waits = 0.0
-        if hints.availableSource(source) != .recorded, let stops = hints.stops {
+        if travelMode != .fly, hints.altitudes == nil, hints.availableSource(source) != .recorded, let stops = hints.stops {
             let position = lengths.prefix(segment).reduce(traveled, +)
             waits = SegmentSpeeds.expectedStopSeconds(stops: stops, after: position)
         }
         return waits + SegmentSpeeds.seconds(lengths: lengths, fromSegment: segment, distanceInSegment: traveled) {
-            SegmentSpeeds.mph(segment: $0, source: source, hints: hints,
+            let mph = SegmentSpeeds.mph(segment: $0, source: source, hints: hints,
                               roadMPH: { speeds[$0] ?? $0.defaultMPH }, targetMPH: target)
+            return min(mph, MovementSpeed.mph(forMetersPerSecond: caps[$0]))
         }
     }
 
     var routeSecondsRemaining: TimeInterval {
-        estimate(routeLengths, hints: activeRouteHints, segment: routeSegment, traveled: routeSegmentDistance)
+        estimate(routeLengths, hints: activeRouteHints, caps: routeCaps, segment: routeSegment, traveled: routeSegmentDistance)
     }
 
     func estimatedSeconds(for coordinates: [CLLocationCoordinate2D], hints: RouteSpeedHints) -> TimeInterval {
-        let lengths = RouteTiming.segmentLengths(coordinates.map {
-            RoutePoint(latitude: $0.latitude, longitude: $0.longitude)
-        })
-        return estimate(lengths, hints: hints.validated(segmentCount: lengths.count))
+        let points = coordinates.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) }
+        guard points.count >= 2 else { return 0 }
+        let lengths = RouteTiming.segmentLengths(points)
+        let valid = hints.validated(segmentCount: lengths.count)
+        return estimate(lengths, hints: valid, caps: curveCaps(points, hints: valid))
     }
 
     var routeCompletionFraction: Double {
@@ -235,6 +274,7 @@ final class SpoofSession: ObservableObject {
     }
 
     func teleport(to coordinate: CLLocationCoordinate2D, pairing: PairingStore) {
+        guard !isBusy else { return }
         guard pairing.hasPairingFile || injectionMode == .nativeSpeed else {
             lastError = "Import an RPPairing file in Settings first."
             return
@@ -242,7 +282,11 @@ final class SpoofSession: ObservableObject {
         cancelRoute()
         stopJoystick()
         pin = coordinate
-        apply(coordinate, pairing: pairing, markRecent: true)
+        let generation = routeGeneration
+        Task {
+            guard generation == routeGeneration else { return }
+            await apply(coordinate, pairing: pairing, markRecent: true)
+        }
     }
 
     func stop(pairing: PairingStore) {
@@ -251,15 +295,29 @@ final class SpoofSession: ObservableObject {
         autoStopDeadline = nil
         cancelRoute()
         stopJoystick()
+        // Supersede any resting fix scheduled by cancellation before clearing.
+        routeGeneration = UUID()
         stopResend()
         stopHealth()
+        let generation = routeGeneration
+        let native = injectionMode == .nativeSpeed
         isBusy = true
-        let result: Result<Void, Error> = injectionMode == .nativeSpeed
-            ? NativeSpeedEngine.clear().mapError { $0 as Error }
-            : LocationEngine.clear().mapError { $0 as Error }
-        isBusy = false
+        Task {
+            guard routeGeneration == generation else { return }
+            let result: Result<Void, Error> = await performSend {
+                native ? NativeSpeedEngine.clear().mapError { $0 as Error }
+                       : LocationEngine.clear().mapError { $0 as Error }
+            }
+            guard generation == routeGeneration else { return }
+            isBusy = false
+            finishStop(result)
+        }
+    }
+
+    private func finishStop(_ result: Result<Void, Error>) {
         switch result {
         case .success:
+            lastAltitude = nil
             simulated = nil
             lastSentSpeed = 0
             lastSentCourse = -1
@@ -307,6 +365,7 @@ final class SpoofSession: ObservableObject {
     }
 
     func startJoystick(pairing: PairingStore) {
+        guard !joystickActive, !isBusy else { return }
         guard pairing.hasPairingFile || injectionMode == .nativeSpeed else {
             lastError = "Import an RPPairing file in Settings first."
             return
@@ -317,16 +376,23 @@ final class SpoofSession: ObservableObject {
             return
         }
         cancelRoute()
-        if simulated == nil {
-            apply(start, pairing: pairing, markRecent: false)
-            guard !recorder.isRecording else { return }
+        let generation = routeGeneration
+        Task {
+            guard routeGeneration == generation,
+                  await apply(start, pairing: pairing, markRecent: false, showBusy: true, moving: true),
+                  generation == routeGeneration, !recorder.isRecording else { return }
+            beginJoystickTimer(pairing: pairing, generation: generation)
         }
+    }
+
+    private func beginJoystickTimer(pairing: PairingStore, generation: UUID) {
         joystickActive = true
         joystickLastTick = ProcessInfo.processInfo.systemUptime
         joystickTimer?.invalidate()
         joystickTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.tickJoystick(pairing: pairing)
+                guard let self, self.routeGeneration == generation else { return }
+                await self.tickJoystick(pairing: pairing)
             }
         }
     }
@@ -337,6 +403,7 @@ final class SpoofSession: ObservableObject {
 
     func stopJoystick() {
         let wasActive = joystickActive
+        if wasActive { routeGeneration = UUID() }
         joystickActive = false
         joystickVector = .zero
         joystickTimer?.invalidate()
@@ -346,6 +413,7 @@ final class SpoofSession: ObservableObject {
 
     func followRoute(_ coordinates: [CLLocationCoordinate2D], pairing: PairingStore,
                      scheduledID: UUID? = nil, hints: RouteSpeedHints = .none) {
+        guard !isBusy else { return }
         guard pairing.hasPairingFile || injectionMode == .nativeSpeed else {
             lastError = "Import an RPPairing file in Settings first."
             return
@@ -372,6 +440,9 @@ final class SpoofSession: ObservableObject {
         routeRemainingDistance = totalDistance
         activeRouteCoordinates = coordinates
         activeRouteHints = hints.validated(segmentCount: points.count - 1)
+        routeCaps = curveCaps(points, hints: activeRouteHints)
+        let heights = activeRouteHints.altitudes
+        warnedAboutHelper = false
         routeLengths = lengths
         routeTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
@@ -380,11 +451,14 @@ final class SpoofSession: ObservableObject {
                     self.routePlaybackActive = false
                     self.routePaused = false
                     self.routeTask = nil
-                    self.routeGeneration = nil
+                    self.routeGeneration = UUID()
                 }
             }
-            self.apply(coordinates[0], pairing: pairing, markRecent: true)
-            guard self.isSpoofing else {
+            guard self.routeGeneration == generation else { return }
+            let started = await self.apply(coordinates[0], pairing: pairing, markRecent: true,
+                                           showBusy: true, altitude: heights?.first)
+            guard self.routeGeneration == generation else { return }
+            guard started, self.isSpoofing else {
                 if let scheduledID {
                     self.markScheduleReady(scheduledID, note: self.lastError ?? "Could not start. Check the location connection and try again.")
                 }
@@ -397,6 +471,7 @@ final class SpoofSession: ObservableObject {
                 segmentLengths: lengths,
                 startedAt: ProcessInfo.processInfo.systemUptime
             )
+            var drift = SpeedDrift()
             var currentSpeed: Double?
             var elapsed = 0.0
             var nextStopIndex = 0
@@ -411,7 +486,8 @@ final class SpoofSession: ObservableObject {
                     continue
                 }
                 let traveled = progress.totalDistance - progress.remainingDistance
-                let usesStops = !stops.isEmpty && self.activeRouteHints.availableSource(self.routeSpeedSource) != .recorded
+                let usesStops = heights == nil && self.travelMode != .fly && !stops.isEmpty
+                    && self.activeRouteHints.availableSource(self.routeSpeedSource) != .recorded
                 var brakingDistance: Double?
                 if usesStops, nextStopIndex < stops.count {
                     let stop = stops[nextStopIndex]
@@ -440,9 +516,13 @@ final class SpoofSession: ObservableObject {
                         continue
                     }
                 }
-                let mph = self.plannedMPH(progress.segmentIndex, hints: self.activeRouteHints)
-                var planned = MovementSpeed.metersPerSecond(forMPH: mph)
-                    * (self.speedVariationEnabled ? Double.random(in: 0.9...1.1) : 1)
+                let factor = self.speedVariationEnabled
+                    ? drift.step(elapsed: elapsed, random: Double.random(in: 0...1)) : 1
+                var planned = LookAhead.cap(lengths: lengths, segment: progress.segmentIndex,
+                                            distanceInSegment: progress.distanceInSegment) { j in
+                    let mph = self.plannedMPH(j, hints: self.activeRouteHints)
+                    return min(MovementSpeed.metersPerSecond(forMPH: mph) * factor, self.routeCaps[j])
+                }
                 if let gap = brakingDistance {
                     planned = min(planned, max(MovementSpeed.minimumRollingSpeed,
                                                MovementSpeed.brakingCap(distanceToStop: gap - 1)))
@@ -496,8 +576,14 @@ final class SpoofSession: ObservableObject {
                     toLatitude: coordinates[progress.segmentIndex + 1].latitude,
                     toLongitude: coordinates[progress.segmentIndex + 1].longitude
                 )
-                self.apply(coordinate, pairing: pairing, markRecent: false,
-                           speed: progress.hasFinished ? 0 : speed, course: course)
+                let altitude = heights.map { values -> Double in
+                    let i = progress.segmentIndex
+                    if progress.hasFinished { return values[i] }
+                    return values[i] + (values[i + 1] - values[i]) * progress.fraction
+                }
+                await self.apply(coordinate, pairing: pairing, markRecent: false,
+                                 speed: progress.hasFinished ? 0 : speed, course: course, altitude: altitude)
+                guard self.routeGeneration == generation else { return }
                 if self.status.isDropped || self.status == .idle { return }
             }
         }
@@ -515,7 +601,7 @@ final class SpoofSession: ObservableObject {
             guard !Task.isCancelled, routeGeneration == generation, !status.isDropped, status != .idle else { return false }
             let start = ProcessInfo.processInfo.systemUptime
             if start >= resendAt {
-                apply(coordinate, pairing: pairing, markRecent: false, speed: 0, course: -1)
+                await apply(coordinate, pairing: pairing, markRecent: false, speed: 0, course: -1)
                 guard routeGeneration == generation, !status.isDropped, status != .idle else { return false }
                 resendAt = start + 5
             }
@@ -532,10 +618,16 @@ final class SpoofSession: ObservableObject {
         guard routePlaybackActive else { return }
         routePaused.toggle()
         routeClockResetTime = ProcessInfo.processInfo.systemUptime
-        if routePaused { sendRestingSpeed() }
+        if routePaused && !isBusy { sendRestingSpeed() }
     }
 
     func stopRoute() {
+        guard routePlaybackActive else { return }
+        // A cancelled first set can still reach the device before it returns.
+        if isBusy, simulated == nil, let pairing = currentPairing {
+            stop(pairing: pairing)
+            return
+        }
         cancelRoute()
     }
 
@@ -549,7 +641,9 @@ final class SpoofSession: ObservableObject {
         let wasActive = routePlaybackActive
         routeTask?.cancel()
         routeTask = nil
-        routeGeneration = nil
+        routeGeneration = UUID()
+        isBusy = false
+        routeCaps = []
         holdingRouteStop = false
         routePlaybackActive = false
         routePaused = false
@@ -580,7 +674,7 @@ final class SpoofSession: ObservableObject {
             travelMode: travelMode.rawValue, injectionMode: injectionMode.rawValue,
             roadClasses: hints.roadClasses, recordedMPH: hints.recordedMPH,
             speedSource: routeSpeedSource.rawValue, roadSpeedMPH: roadSpeedSettings,
-            speedLimitMPH: hints.speedLimitMPH, stops: hints.stops)
+            speedLimitMPH: hints.speedLimitMPH, stops: hints.stops, altitudes: hints.altitudes)
         guard route.isValid else {
             lastError = "Use a valid route with 2–10,000 points and two different locations."
             return false
@@ -785,29 +879,57 @@ final class SpoofSession: ObservableObject {
         return false
     }
 
+    // Submit in actor order, including clears that arrive during a slow set.
+    private func performSend<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        pendingSends += 1
+        sendInFlight = true
+        defer {
+            pendingSends -= 1
+            sendInFlight = pendingSends > 0
+        }
+        return await withCheckedContinuation { continuation in
+            engineQueue.async { continuation.resume(returning: work()) }
+        }
+    }
+
+    @discardableResult
     private func apply(_ coordinate: CLLocationCoordinate2D, pairing: PairingStore,
-                       markRecent: Bool, speed: Double = 0, course: Double = -1) {
+                       markRecent: Bool, speed: Double = 0, course: Double = -1,
+                       showBusy: Bool = false, altitude: Double? = nil, moving: Bool = false) async -> Bool {
         guard !recorder.isRecording else {
             lastError = "Stop recording before simulating a location."
             status = .idle
-            return
+            return false
         }
-        guard !enforceAutoStop(pairing: pairing) else { return }
+        guard !enforceAutoStop(pairing: pairing) else { return false }
         if status == .idle || status.isDropped {
             status = .connecting
         }
-        isBusy = true
-        let result = send(coordinate, pairing: pairing, speed: speed, course: course)
-        isBusy = false
+        currentPairing = pairing
+        let generation = routeGeneration
+        let revision = sendRevision
+        if showBusy || markRecent { isBusy = true }
+        let (result, limit) = await send(coordinate, pairing: pairing, speed: speed, course: course,
+                                         altitude: altitude, moving: routePlaybackActive || joystickActive || moving)
+        guard generation == routeGeneration else { return false }
+        if showBusy || markRecent { isBusy = false }
+        guard revision == sendRevision else { return false }
         switch result {
         case .success:
-            lastSentSpeed = injectionMode == .nativeSpeed ? speed : 0
+            lastAltitude = altitude
+            lastSentSpeed = injectionMode == .nativeSpeed ? min(speed, limit) : 0
             lastSentCourse = injectionMode == .nativeSpeed ? course : -1
             simulated = coordinate
             pin = coordinate
             status = .active
             startAutoStopIfNeeded(pairing: pairing)
-            lastError = nil
+            if !routePlaybackActive || !warnedAboutHelper { lastError = nil }
+            if routePlaybackActive, limit == 100, !warnedAboutHelper,
+               speed > limit || (showBusy && activeRouteHints.availableSource(routeSpeedSource) == .recorded &&
+                (activeRouteHints.recordedMPH?.max() ?? 0) > MovementSpeed.mph(forMetersPerSecond: limit)) {
+                warnedAboutHelper = true
+                lastError = "Update the Native Speed helper to send speeds above 224 mph and altitude."
+            }
             beginBackground()
             locationKeeper.start()
             startResend(pairing: pairing)
@@ -815,6 +937,7 @@ final class SpoofSession: ObservableObject {
             if markRecent {
                 pushRecent(coordinate)
             }
+            return true
         case .failure(let error):
             lastError = error.localizedDescription
             if simulated != nil {
@@ -823,10 +946,12 @@ final class SpoofSession: ObservableObject {
             } else {
                 status = .idle
             }
+            return false
         }
     }
 
-    private func tickJoystick(pairing: PairingStore) {
+    private func tickJoystick(pairing: PairingStore) async {
+        guard !sendInFlight else { return }
         guard joystickActive, let current = simulated else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let elapsed = min(max(0, now - joystickLastTick), PlaybackProgress.maximumCatchUpSeconds)
@@ -843,33 +968,63 @@ final class SpoofSession: ObservableObject {
         let next = offset(coordinate: current, eastMeters: nx * meters, northMeters: ny * meters)
         let course = (atan2(Double(nx), Double(ny)) * 180 / .pi + 360)
             .truncatingRemainder(dividingBy: 360)
-        apply(next, pairing: pairing, markRecent: false, speed: speed, course: course)
+        await apply(next, pairing: pairing, markRecent: false, speed: speed, course: course)
     }
 
     private func send(_ coordinate: CLLocationCoordinate2D, pairing: PairingStore,
-                      speed: Double, course: Double) -> Result<Void, Error> {
+                      speed: Double, course: Double, altitude: Double?, moving: Bool)
+        async -> (Result<Void, Error>, Double) {
+        var fix = coordinate
+        var accuracy: Double?
+        if moving && realisticGPS {
+            jitter.step(Double.random(in: 0...1), Double.random(in: 0...1))
+            fix = offset(coordinate: coordinate, eastMeters: jitter.east, northMeters: jitter.north)
+            fix.latitude = min(90, max(-90, fix.latitude))
+            fix.longitude = Self.interpolatedLongitude(coordinate.longitude, fix.longitude, fraction: 1)
+            accuracy = jitter.horizontalAccuracy
+        }
+        let latitude = fix.latitude
+        let longitude = fix.longitude
         switch injectionMode {
         case .coordinates:
-            return LocationEngine.set(latitude: coordinate.latitude, longitude: coordinate.longitude,
-                                      pairingPath: pairing.pairingPath, deviceIP: TunnelConfig.targetIP)
-                .mapError { $0 as Error }
+            let path = pairing.pairingPath
+            let ip = TunnelConfig.targetIP
+            return await performSend {
+                let result = LocationEngine.set(latitude: latitude, longitude: longitude,
+                                                pairingPath: path, deviceIP: ip)
+                return (result.mapError { $0 as Error }, Double.infinity)
+            }
         case .nativeSpeed:
-            return NativeSpeedEngine.set(latitude: coordinate.latitude, longitude: coordinate.longitude,
-                                         speed: speed, course: course)
-                .mapError { $0 as Error }
+            return await performSend { [accuracy] in
+                let result = NativeSpeedEngine.set(latitude: latitude, longitude: longitude, speed: speed,
+                                                   course: course, altitude: altitude, horizontalAccuracy: accuracy)
+                return (result.mapError { $0 as Error }, NativeSpeedEngine.maxSpeed)
+            }
         }
     }
 
     private func sendRestingSpeed() {
-        guard injectionMode == .nativeSpeed, lastSentSpeed > 0, let coordinate = simulated else { return }
-        switch NativeSpeedEngine.set(latitude: coordinate.latitude, longitude: coordinate.longitude,
-                                    speed: 0, course: -1) {
-        case .success:
-            lastSentSpeed = 0
-            lastSentCourse = -1
-        case .failure(let error):
-            lastError = error.localizedDescription
-            status = .dropped(error.localizedDescription)
+        guard (injectionMode == .nativeSpeed && lastSentSpeed > 0) || sendInFlight,
+              let coordinate = simulated,
+              let pairing = currentPairing else { return }
+        let generation = routeGeneration
+        sendRevision += 1
+        let revision = sendRevision
+        Task {
+            guard generation == routeGeneration, revision == sendRevision,
+                  !enforceAutoStop(pairing: pairing) else { return }
+            let (result, _) = await send(coordinate, pairing: pairing, speed: 0, course: -1,
+                                         altitude: lastAltitude, moving: routePlaybackActive || joystickActive)
+            guard generation == routeGeneration, revision == sendRevision else { return }
+            switch result {
+            case .success:
+                lastSentSpeed = 0
+                lastSentCourse = -1
+                if status == .connecting { status = .active }
+            case .failure(let error):
+                lastError = error.localizedDescription
+                status = .dropped(error.localizedDescription)
+            }
         }
     }
 
@@ -878,10 +1033,11 @@ final class SpoofSession: ObservableObject {
         resendTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.resendTimer != nil,
-                      !self.enforceAutoStop(pairing: pairing), let sim = self.simulated,
+                      !self.sendInFlight, !self.isBusy, !self.enforceAutoStop(pairing: pairing), let sim = self.simulated,
                       !self.holdingRouteStop, (!self.routePlaybackActive || self.routePaused),
                       !self.joystickActive else { return }
-                _ = self.send(sim, pairing: pairing, speed: 0, course: -1)
+                _ = await self.send(sim, pairing: pairing, speed: 0, course: -1,
+                                    altitude: self.lastAltitude, moving: self.routePlaybackActive)
             }
         }
     }
@@ -896,14 +1052,16 @@ final class SpoofSession: ObservableObject {
         healthTimer = Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.healthTimer != nil,
-                      !self.enforceAutoStop(pairing: pairing), let sim = self.simulated else { return }
-                if case .dropped = self.status {
+                      !self.sendInFlight, !self.isBusy, !self.enforceAutoStop(pairing: pairing), let sim = self.simulated else { return }
+                let generation = self.routeGeneration
+                let native = self.injectionMode == .nativeSpeed
+                let active = await self.performSend {
+                    native ? NativeSpeedEngine.isSessionActive : LocationEngine.isSessionActive
+                }
+                guard generation == self.routeGeneration, !self.sendInFlight, !self.isBusy else { return }
+                if self.status.isDropped || (!active && self.isSpoofing) {
                     self.status = .reconnecting
-                    self.apply(sim, pairing: pairing, markRecent: false)
-                } else if !(self.injectionMode == .nativeSpeed
-                            ? NativeSpeedEngine.isSessionActive : LocationEngine.isSessionActive), self.isSpoofing {
-                    self.status = .reconnecting
-                    self.apply(sim, pairing: pairing, markRecent: false)
+                    await self.apply(sim, pairing: pairing, markRecent: false, altitude: self.lastAltitude)
                 }
             }
         }

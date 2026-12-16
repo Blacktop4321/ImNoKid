@@ -1,4 +1,14 @@
-# RimoSpoof 1.5.0
+# RimoSpoof 1.6.0
+
+## Flights
+
+Choose **Fly**, place the start and end pins on airports at least 20 km apart, then tap **Build flight**. Review the distance, duration, cruise speed and altitude. Keep **Flight** selected as the speed source to follow the takeoff, climb, cruise, descent and landing profile. You can play the route now or schedule it. Flights follow a great circle and make no Apple Maps directions or OpenStreetMap requests.
+
+After updating RimoSpoof, re-sign and install the new Native Speed helper for flight speed and altitude. Start it with the Windows launcher and choose **Native Speed**. The older helper caps readings at 100 m/s (about 224 mph) and omits altitude. **Coordinates** sends position only.
+
+## Realistic GPS
+
+Turn on **Realistic GPS jitter** in the planner’s **Speed** section to add a few meters of drifting error during route and joystick movement. The new helper also reports varying horizontal accuracy. The setting is off by default and remembered between launches. Jitter leaves route progress, course and saved points unchanged.
 
 ## OpenStreetMap speed limits and stops
 
@@ -10,12 +20,12 @@ Both Target and Road type playback brake for mapped stop signs and simulated red
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/).
 
-## Locus 1.0.5 native speed test kit
+## Native Speed setup
 
-This branch builds two unsigned iPhone IPAs: Locus 1.0.5 and Locus Speed Helper. The experimental engine sends complete CLLocation readings with speed and course through a separately running XCTest helper. Windows starts that helper; no local Mac or jailbreak is required. The default Coordinates engine retains the original latitude/longitude simulation.
+This branch builds two unsigned iPhone IPAs: RimoSpoof 1.6.0 and Locus Speed Helper. The experimental engine sends complete CLLocation readings with speed and course through a separately running XCTest helper. Windows starts that helper; no local Mac or jailbreak is required. The default Coordinates engine retains the original latitude/longitude simulation.
 
 Use the two IPAs with `native-speed-helper/windows/Start-Native-Speed.cmd`; see [the setup steps](native-speed-helper/README.txt). Stop an existing spoof before switching engines. Native route and joystick movement send speed and course; holding a location and reaching the route endpoint send zero speed. Movement check distinguishes requested helper speed from actual iOS readings. The VPN check now recognizes LocalDevVPN's 10.7.1.1 interface separately from its 10.7.0.1 device endpoint.
 
-Both native ARM64 builds, playback/payload/course/tunnel checks, and Windows launcher syntax passed in [run 37727953794](https://github.com/Blacktop4321/ImNoKid/actions/runs/37727953794). Downloaded IPAs passed archive, bundle, required-code, and license checks. Actual Windows launch, phone runtime behavior, speed-field forwarding, and Life360's car icon remain unverified. Core Motion simulation is not implemented.
+For the original Locus 1.0.5 test kit, both native ARM64 builds, playback/payload/course/tunnel checks, and Windows launcher syntax passed in [run 37727953794](https://github.com/Blacktop4321/ImNoKid/actions/runs/37727953794). Downloaded IPAs passed archive, bundle, required-code, and license checks. Actual Windows launch, phone runtime behavior, speed-field forwarding, and Life360's car icon remain unverified. Core Motion simulation is not implemented.
 
 Sources: Locus `83c8fb324983728e8f44759cfd834dc637ee38b5` (MIT) and Appium/WebDriverAgent `2e98ac0ad4dbc99ab7c8bb01b7216fde252afb54` (BSD). The helper exposes location-only routes on 127.0.0.1 and disables screenshot streaming.

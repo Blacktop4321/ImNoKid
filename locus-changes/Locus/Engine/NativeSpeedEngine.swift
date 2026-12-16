@@ -23,6 +23,9 @@ enum NativeSpeedEngine {
     private static let baseURL = URL(string: "http://127.0.0.1:8100")!
     private static var active = false
     private static var verified = false
+    private static var helperVersion = 1
+    static var maxSpeed: Double { queue.sync { helperVersion == 2 ? 350 : 100 } }
+    static var supportsAltitude: Bool { queue.sync { helperVersion == 2 } }
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 3
@@ -56,12 +59,16 @@ enum NativeSpeedEngine {
     }
 
     static func set(latitude: Double, longitude: Double, speed: Double,
-                    course: Double) -> Result<Void, NativeSpeedError> {
+                    course: Double, altitude: Double? = nil, horizontalAccuracy: Double? = nil) -> Result<Void, NativeSpeedError> {
         queue.sync {
-            guard let fix = NativeLocationPayload(latitude: latitude, longitude: longitude,
-                                                  speed: speed, course: course),
-                  let body = try? JSONEncoder().encode(fix) else { return .failure(.invalidReading) }
             if !verified, case .failure(let error) = verifyLocked() { return .failure(error) }
+            guard speed.isFinite else { return .failure(.invalidReading) }
+            let v2 = helperVersion == 2
+            guard let fix = NativeLocationPayload(latitude: latitude, longitude: longitude,
+                                                  speed: v2 ? speed : min(speed, 100), course: course,
+                                                  altitude: v2 ? altitude : nil,
+                                                  horizontalAccuracy: v2 ? horizontalAccuracy : nil),
+                  let body = try? JSONEncoder().encode(fix) else { return .failure(.invalidReading) }
             let result = requestLocked(method: "POST", path: "wda/simulatedLocation", body: body)
             switch result {
             case .success:
@@ -93,8 +100,9 @@ enum NativeSpeedEngine {
         verified = false
         switch requestLocked(method: "GET", path: "locus/capabilities") {
         case .success(let value):
-            guard (value["locusProtocolVersion"] as? NSNumber)?.intValue == 1,
+            guard let version = value["locusProtocolVersion"] as? Int, version == 1 || version == 2,
                   value["speed"] as? Bool == true else { return .failure(.incompatibleHelper) }
+            helperVersion = version
             verified = true
             return .success(())
         case .failure(let error): return .failure(error)

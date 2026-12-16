@@ -1,5 +1,13 @@
 # RimoSpoof update log
 
+## 1.6.0 (build 13)
+
+- Location sends and clears run in the background so slow connections leave the controls responsive.
+- Routes brake before slower roads and tight curves. Speed variation now changes gradually.
+- Added optional GPS drift and varying horizontal accuracy for playback and joystick movement.
+- Added great-circle flights with runway rolls, climb, cruise and descent. Scheduled flights retain speed and altitude.
+- Native Speed protocol v2 accepts altitude, accuracy and speeds through 350 m/s. Older helpers still work up to 100 m/s.
+
 ## 1.5.0
 
 - Added optional OpenStreetMap speed limits, road classes, stop signs and simulated traffic lights for driving routes, drawn paths and GPX imports.

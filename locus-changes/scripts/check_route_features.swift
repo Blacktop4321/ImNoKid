@@ -37,6 +37,16 @@ struct RouteFeatureChecks {
         old.recordedMPH = [18]
         old.speedSource = "recorded"
         close(old.duration, RouteTiming.seconds(distance: old.distance, speedMPH: 18))
+        old.travelMode = "fly"
+        old.recordedMPH = [530]
+        old.altitudes = [0, 11000]
+        let flightData = try JSONEncoder().encode(old)
+        let flight = try JSONDecoder().decode(ScheduledRoute.self, from: flightData)
+        precondition(flight.isValid && flight.hints == old.hints)
+        close(flight.duration, flight.distance / (530 * 0.44704))
+        old.altitudes = [0]
+        precondition(!old.isValid)
+        old.altitudes = nil
         old.recordedMPH = [.infinity]
         precondition(!old.isValid)
 

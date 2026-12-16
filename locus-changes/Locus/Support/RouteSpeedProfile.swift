@@ -71,14 +71,19 @@ struct RouteSpeedHints: Equatable {
     var recordedMPH: [Double]?
     var speedLimitMPH: [Double?]? = nil
     var stops: [RouteStop]? = nil
+    var altitudes: [Double]? = nil
     static let none = RouteSpeedHints()
 
     func validated(segmentCount: Int) -> RouteSpeedHints {
         var result = self
         if roadClasses?.count != segmentCount { result.roadClasses = nil }
         if recordedMPH?.count != segmentCount ||
-            recordedMPH?.allSatisfy({ $0.isFinite && MovementSpeed.mphRange.contains($0) }) != true {
+            recordedMPH?.allSatisfy({ $0.isFinite && MovementSpeed.segmentMPHRange.contains($0) }) != true {
             result.recordedMPH = nil
+        }
+        if let altitudes, altitudes.count != segmentCount + 1 ||
+            !altitudes.allSatisfy({ $0.isFinite && (-500...20000).contains($0) }) {
+            result.altitudes = nil
         }
         if let limits = speedLimitMPH,
            limits.count != segmentCount || limits.contains(where: { value in
@@ -111,7 +116,7 @@ enum SegmentSpeeds {
                     roadMPH: (RoadClass) -> Double, targetMPH: Double) -> Double {
         let source = hints.availableSource(source)
         if source == .recorded, let values = hints.recordedMPH, values.indices.contains(segment) {
-            return MovementSpeed.normalizedMPH(values[segment])
+            return MovementSpeed.normalizedSegmentMPH(values[segment])
         }
         if source == .roadType, let limits = hints.speedLimitMPH,
            limits.indices.contains(segment), let limit = limits[segment] {

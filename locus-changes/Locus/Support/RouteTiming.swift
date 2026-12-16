@@ -27,7 +27,7 @@ enum RouteTiming {
 
     static func seconds(distance: Double, speedMPH: Double) -> TimeInterval {
         guard distance.isFinite, distance > 0 else { return 0 }
-        return distance / MovementSpeed.metersPerSecond(forMPH: MovementSpeed.normalizedMPH(speedMPH))
+        return distance / MovementSpeed.metersPerSecond(forMPH: MovementSpeed.normalizedSegmentMPH(speedMPH))
     }
 
     static func durationText(_ seconds: TimeInterval) -> String {

@@ -94,6 +94,7 @@ enum RouteBuilder {
         mode: TravelMode,
         alternatives: Bool
     ) async throws -> [MKRoute] {
+        guard mode != .fly else { throw noRoute }
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: end))

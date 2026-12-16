@@ -12,6 +12,7 @@ struct MapHomeView: View {
     @State private var routeStart: CLLocationCoordinate2D?
     @State private var routeEnd: CLLocationCoordinate2D?
     @State private var routeCoords: [CLLocationCoordinate2D] = []
+    @State private var loadedFlight: RouteSpeedHints?
     @State private var loadedRecording: RecordedRoute?
     @State private var osmProfile: OSMRouteProfile?
     @State private var osmStatus: String?
@@ -175,7 +176,7 @@ struct MapHomeView: View {
             session.startLocationUpdates()
         }
         .onChange(of: session.travelMode) { _, _ in
-            if activeRouteRequest != nil || !roadRoutes.isEmpty { clearRoadOptions() }
+            if loadedFlight != nil || activeRouteRequest != nil || !roadRoutes.isEmpty { clearRoadOptions() }
             refreshRoadData()
         }
         .onChange(of: session.useOSMRoadData) { _, _ in refreshRoadData() }
@@ -251,6 +252,7 @@ struct MapHomeView: View {
     private var currentHints: RouteSpeedHints {
         guard !routeCoords.isEmpty else { return .none }
         let count = routeCoords.count - 1
+        if let loadedFlight { return loadedFlight }
         if let loadedRecording, selectedRoadRoute == nil {
             return RouteSpeedHints(recordedMPH: loadedRecording.segmentMPH).validated(segmentCount: count)
         }
@@ -269,7 +271,7 @@ struct MapHomeView: View {
     private func refreshRoadData() {
         clearRoadData()
         guard session.travelMode == .drive, session.useOSMRoadData,
-              loadedRecording == nil, routeCoords.count >= 2 else { return }
+              loadedFlight == nil, loadedRecording == nil, routeCoords.count >= 2 else { return }
         let token = UUID()
         osmToken = token
         osmStatus = "Loading OpenStreetMap road data…"
@@ -306,6 +308,7 @@ struct MapHomeView: View {
         routeWaypoints.removeAll()
         useEstimatedPace = false
         routeCoords = route.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+        loadedFlight = nil
         loadedRecording = route
         session.routeSpeedSource = .recorded
         frameRoute(routeCoords)
@@ -571,7 +574,8 @@ struct MapHomeView: View {
         routeRequest = nil
         activeRouteRequest = nil
         isRouting = false
-        if !roadRoutes.isEmpty {
+        if loadedFlight != nil || !roadRoutes.isEmpty {
+            loadedFlight = nil
             routeCoords.removeAll()
         }
         roadRoutes.removeAll()
@@ -585,9 +589,25 @@ struct MapHomeView: View {
             return
         }
         clearRoadOptions()
+        loadedFlight = nil
         loadedRecording = nil
         routeStart = start
         routeCoords.removeAll()
+        if session.travelMode == .fly {
+            routeWaypoints.removeAll()
+            guard let flight = FlightPlan.build(
+                from: RoutePoint(latitude: start.latitude, longitude: start.longitude),
+                to: RoutePoint(latitude: end.latitude, longitude: end.longitude)
+            ) else {
+                session.lastError = "Choose airports at least 20 km apart."
+                return
+            }
+            routeCoords = flight.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            loadedFlight = RouteSpeedHints(recordedMPH: flight.segmentMPH, altitudes: flight.altitudes)
+            session.routeSpeedSource = .recorded
+            frameRoute(routeCoords)
+            return
+        }
         let request = UUID()
         activeRouteRequest = request
         let waypoints = routeWaypoints
@@ -614,6 +634,7 @@ struct MapHomeView: View {
     }
 
     private func selectRoadRoute(_ route: RoadRoute) {
+        loadedFlight = nil
         loadedRecording = nil
         selectedRoadRouteID = route.id
         routeCoords = route.coordinates
@@ -640,6 +661,7 @@ struct MapHomeView: View {
         clearRoadOptions()
         routeWaypoints.removeAll()
         useEstimatedPace = false
+        loadedFlight = nil
         loadedRecording = nil
         routeCoords = RouteBuilder.sample(coordinates: drawnPath, every: 10)
         drawnPath.removeAll()
@@ -663,6 +685,7 @@ struct MapHomeView: View {
             clearRoadOptions()
             routeWaypoints.removeAll()
             useEstimatedPace = false
+            loadedFlight = nil
             loadedRecording = nil
             routeCoords = RouteBuilder.sample(coordinates: coords, every: 10)
             refreshRoadData()

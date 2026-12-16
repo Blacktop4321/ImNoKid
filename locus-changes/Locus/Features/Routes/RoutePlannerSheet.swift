@@ -38,9 +38,24 @@ struct RoutePlannerSheet: View {
         session.estimatedSeconds(for: path, hints: hints)
     }
 
+    private var flying: Bool { session.travelMode == .fly }
+
+    private var flightSummary: String? {
+        guard let mph = hints.recordedMPH?.max(), let height = hints.altitudes?.max() else { return nil }
+        let feet = Int((height / 0.3048).rounded())
+        return "Flight · \(RouteTiming.distanceText(distance)) · \(RouteTiming.durationText(duration)) · cruise \(Int(mph.rounded())) mph at \(feet) ft"
+    }
+
     private var speedSection: some View {
         let source = hints.availableSource(session.routeSpeedSource)
         return Section("Speed") {
+            Toggle("Realistic GPS jitter", isOn: $session.realisticGPS)
+            Text("Adds a few meters of drifting GPS error and varying accuracy, like a real phone.")
+                .font(.footnote).foregroundStyle(.secondary)
+            if flying && session.injectionMode == .coordinates {
+                Text("Coordinates mode sends position only. Use Native Speed for flight speed and altitude.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if session.travelMode == .drive {
                 Toggle("Use OpenStreetMap speed limits and stops", isOn: $session.useOSMRoadData)
                 if let osmStatus {
@@ -55,7 +70,7 @@ struct RoutePlannerSheet: View {
                     set: { session.routeSpeedSource = $0 }
                 )) {
                     ForEach(RouteSpeedSource.allCases.filter { hints.availableSource($0) == $0 }) { option in
-                        Text(option.title).tag(option)
+                        Text(option == .recorded && hints.altitudes != nil ? "Flight" : option.title).tag(option)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -72,7 +87,7 @@ struct RoutePlannerSheet: View {
                 Text("Uses posted speed limits from OpenStreetMap where known, otherwise these road-type speeds.")
                     .font(.footnote).foregroundStyle(.secondary)
             case .recorded:
-                Text("Plays back the speed you drove when you recorded it.")
+                Text(hints.altitudes != nil ? "Uses the planned flight speed from takeoff through landing." : "Plays back the speed you drove when you recorded it.")
                     .font(.footnote).foregroundStyle(.secondary)
             case .target:
                 if let pace = selectedRoadRoute?.estimatedSpeedMPH {
@@ -101,7 +116,9 @@ struct RoutePlannerSheet: View {
                 speedSection
 
                 Section("Route estimate") {
-                    if path.count >= 2, distance > 0 {
+                    if let flightSummary {
+                        Text(flightSummary)
+                    } else if path.count >= 2, distance > 0 {
                         LabeledContent("Distance", value: RouteTiming.distanceText(distance))
                         LabeledContent("Travel time", value: RouteTiming.durationText(duration))
                         LabeledContent("Arrive if started now") {
@@ -119,7 +136,11 @@ struct RoutePlannerSheet: View {
                     Section("Current route") { RouteProgressCard() }
                 }
 
-                Section("Road route") {
+                Section(flying ? "Flight" : "Road route") {
+                    if flying {
+                        Text("Put the start and end pins on airports.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     Button("Use current location or pin as start") {
                         start = session.simulated ?? session.pin ?? session.realCoordinate
                     }
@@ -138,18 +159,20 @@ struct RoutePlannerSheet: View {
                         if isRouting {
                             ProgressView()
                         } else {
-                            Label("Find routes", systemImage: "road.lanes")
+                            Label(flying ? "Build flight" : "Find routes", systemImage: flying ? "airplane" : "road.lanes")
                         }
                     }
                     .disabled(isRouting || end == nil)
-                    Button(action: onEditWaypoints) {
-                        Label(waypointCount == 0 ? "Change turns on map" : "Edit via points (\(waypointCount))",
-                              systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                    }
-                    .disabled(end == nil || isRouting || session.routePlaybackActive)
-                    if waypointCount > 0 {
-                        Button("Clear via points", action: onClearWaypoints)
-                            .disabled(isRouting || session.routePlaybackActive)
+                    if !flying {
+                        Button(action: onEditWaypoints) {
+                            Label(waypointCount == 0 ? "Change turns on map" : "Edit via points (\(waypointCount))",
+                                  systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                        }
+                        .disabled(end == nil || isRouting || session.routePlaybackActive)
+                        if waypointCount > 0 {
+                            Button("Clear via points", action: onClearWaypoints)
+                                .disabled(isRouting || session.routePlaybackActive)
+                        }
                     }
                 }
 

@@ -1,7 +1,16 @@
-RIMOSPOOF 1.5.0
+RIMOSPOOF 1.6.0
+
+FLIGHTS
+Choose Fly, set airport pins at least 20 km apart and tap Build flight.
+Re-sign and install the new Native Speed helper for flight speed and altitude.
+Coordinates mode sends position only.
+
+REALISTIC GPS
+Enable Realistic GPS jitter under Speed for drifting position error during
+routes and joystick movement. The new helper also varies horizontal accuracy.
 
 INSTALL / UPDATE
-Sign RimoSpoof-1.5.0-unsigned.ipa with your usual sideloading tool and install it.
+Sign RimoSpoof-1.6.0-unsigned.ipa with your usual sideloading tool and install it.
 Use the same Apple account and bundle identifier as the previous Locus install
 to install as an update. Do not delete the old app first if you want to keep its
 pairing file, favorites, and recents. The app now appears as RimoSpoof.

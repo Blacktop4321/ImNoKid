@@ -37,7 +37,7 @@ struct RecordedRoute: Codable, Identifiable, Equatable {
     var isValid: Bool {
         (2...RouteRecording.maximumPoints).contains(points.count) && points.allSatisfy(\.isValid)
             && segmentMPH.count == points.count - 1
-            && segmentMPH.allSatisfy { $0.isFinite && MovementSpeed.mphRange.contains($0) }
+            && segmentMPH.allSatisfy { $0.isFinite && MovementSpeed.segmentMPHRange.contains($0) }
             && distance > 0
     }
 }
@@ -67,7 +67,7 @@ enum RouteRecording {
         let speed = a.speed >= 0 && b.speed >= 0 && reported >= minimumMovingSpeed
             ? reported
             : a.distance(to: b) / b.timestamp.timeIntervalSince(a.timestamp)
-        return MovementSpeed.normalizedMPH(MovementSpeed.mph(forMetersPerSecond: speed))
+        return MovementSpeed.normalizedSegmentMPH(MovementSpeed.mph(forMetersPerSecond: speed))
     }
 
     static func makeRoute(name: String, recordedAt: Date, fixes: [RecordedFix]) -> RecordedRoute? {
