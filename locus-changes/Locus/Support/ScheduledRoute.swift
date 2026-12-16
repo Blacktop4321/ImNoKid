@@ -14,15 +14,38 @@ struct ScheduledRoute: Codable, Identifiable {
     var injectionMode: String
     var status: Status = .waiting
     var note: String?
+    var roadClasses: [RoadClass]? = nil
+    var recordedMPH: [Double]? = nil
+    var speedSource: String? = nil
+    var roadSpeedMPH: [String: Double]? = nil
+
+    var hints: RouteSpeedHints {
+        RouteSpeedHints(roadClasses: roadClasses, recordedMPH: recordedMPH)
+    }
+
+    var source: RouteSpeedSource {
+        hints.availableSource(RouteSpeedSource(rawValue: speedSource ?? "") ?? .target)
+    }
 
     var distance: Double { RouteTiming.segmentLengths(points).reduce(0, +) }
-    var duration: TimeInterval { RouteTiming.seconds(distance: distance, speedMPH: speedMPH) }
+    var duration: TimeInterval {
+        let selected = source
+        return SegmentSpeeds.seconds(lengths: RouteTiming.segmentLengths(points), fromSegment: 0,
+                                     distanceInSegment: 0) { index in
+            SegmentSpeeds.mph(segment: index, source: selected, hints: hints,
+                              roadMPH: { roadSpeedMPH?[$0.rawValue] ?? speedMPH }, targetMPH: speedMPH)
+        }
+    }
+
     var isValid: Bool {
         (2...10_000).contains(points.count) && points.allSatisfy(\.isValid)
             && startsAt.timeIntervalSinceReferenceDate.isFinite
             && speedMPH.isFinite && MovementSpeed.mphRange.contains(speedMPH)
             && ["walk", "run", "cycle", "drive"].contains(travelMode)
             && ["coordinates", "nativeSpeed"].contains(injectionMode)
+            && hints.validated(segmentCount: points.count - 1) == hints
+            && (speedSource == nil || RouteSpeedSource(rawValue: speedSource ?? "") != nil)
+            && (roadSpeedMPH?.values.allSatisfy { $0.isFinite && MovementSpeed.mphRange.contains($0) } ?? true)
             && distance > 0
     }
 

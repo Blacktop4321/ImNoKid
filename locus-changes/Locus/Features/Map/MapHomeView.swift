@@ -12,6 +12,7 @@ struct MapHomeView: View {
     @State private var routeStart: CLLocationCoordinate2D?
     @State private var routeEnd: CLLocationCoordinate2D?
     @State private var routeCoords: [CLLocationCoordinate2D] = []
+    @State private var loadedRecording: RecordedRoute?
     @State private var roadRoutes: [RoadRoute] = []
     @State private var selectedRoadRouteID: UUID?
     @State private var useEstimatedPace = false
@@ -190,6 +191,8 @@ struct MapHomeView: View {
                 end: Binding(get: { routeEnd }, set: { routeEnd = $0; clearRoadOptions() }),
                 isRouting: $isRouting,
                 path: routeCoords.isEmpty ? drawnPath : routeCoords,
+                hints: currentHints,
+                onLoadRecording: loadRecording,
                 roadRoutes: roadRoutes,
                 useEstimatedPace: $useEstimatedPace,
                 onApplyMapPace: applyMapPace,
@@ -236,6 +239,23 @@ struct MapHomeView: View {
             pinPlaceName = nil
             pinSelected = false
         }
+    }
+
+    private var currentHints: RouteSpeedHints {
+        guard !routeCoords.isEmpty else { return .none }
+        let hints = RouteSpeedHints(roadClasses: selectedRoadRoute?.roadClasses,
+                                    recordedMPH: selectedRoadRoute == nil ? loadedRecording?.segmentMPH : nil)
+        return hints.validated(segmentCount: routeCoords.count - 1)
+    }
+
+    private func loadRecording(_ route: RecordedRoute) {
+        clearRoadOptions()
+        routeWaypoints.removeAll()
+        useEstimatedPace = false
+        routeCoords = route.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+        loadedRecording = route
+        session.routeSpeedSource = .recorded
+        frameRoute(routeCoords)
     }
 
     private var visibleRoute: [CLLocationCoordinate2D] {
@@ -511,6 +531,7 @@ struct MapHomeView: View {
             return
         }
         clearRoadOptions()
+        loadedRecording = nil
         routeStart = start
         routeCoords.removeAll()
         let request = UUID()
@@ -539,6 +560,7 @@ struct MapHomeView: View {
     }
 
     private func selectRoadRoute(_ route: RoadRoute) {
+        loadedRecording = nil
         selectedRoadRouteID = route.id
         routeCoords = route.coordinates
         applyMapPace()
@@ -563,6 +585,7 @@ struct MapHomeView: View {
         clearRoadOptions()
         routeWaypoints.removeAll()
         useEstimatedPace = false
+        loadedRecording = nil
         routeCoords = RouteBuilder.sample(coordinates: drawnPath, every: 10)
         drawnPath.removeAll()
         drawMode = false
@@ -575,7 +598,7 @@ struct MapHomeView: View {
             return
         }
         showRouteSheet = false
-        session.followRoute(path, pairing: pairing)
+        session.followRoute(path, pairing: pairing, hints: currentHints)
     }
 
     private func importGPX(_ url: URL) {
@@ -584,6 +607,7 @@ struct MapHomeView: View {
             clearRoadOptions()
             routeWaypoints.removeAll()
             useEstimatedPace = false
+            loadedRecording = nil
             routeCoords = RouteBuilder.sample(coordinates: coords, every: 10)
             if let first = coords.first {
                 session.pin = first

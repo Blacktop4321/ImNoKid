@@ -1,5 +1,12 @@
 # RimoSpoof update log
 
+## 1.4.0
+
+- Set separate speeds for residential streets, main roads, and highways on driving routes. Playback changes speed gradually.
+- Record drives with the phone's GPS and replay them at recorded speeds or a target speed.
+- Include segment speeds in estimates and schedules. Existing schedules keep their target speed.
+- Read GPX coordinates in either attribute order with single or double quotes.
+
 ## 1.3.1
 
 - Raised the route and joystick playback speed cap to 200 mph.

@@ -6,6 +6,8 @@ struct RoutePlannerSheet: View {
     @Binding var end: CLLocationCoordinate2D?
     @Binding var isRouting: Bool
     var path: [CLLocationCoordinate2D]
+    var hints: RouteSpeedHints
+    var onLoadRecording: (RecordedRoute) -> Void
     var roadRoutes: [RoadRoute]
     @Binding var useEstimatedPace: Bool
     var onApplyMapPace: () -> Void
@@ -32,23 +34,58 @@ struct RoutePlannerSheet: View {
     }
 
     private var duration: TimeInterval {
-        RouteTiming.seconds(distance: distance, speedMPH: session.speedMPH)
+        session.estimatedSeconds(for: path, hints: hints)
+    }
+
+    private var speedSection: some View {
+        let source = hints.availableSource(session.routeSpeedSource)
+        return Section("Speed") {
+            if hints != .none {
+                Picker("Speed source", selection: Binding(
+                    get: { hints.availableSource(session.routeSpeedSource) },
+                    set: { session.routeSpeedSource = $0 }
+                )) {
+                    ForEach(RouteSpeedSource.allCases.filter { hints.availableSource($0) == $0 }) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            switch source {
+            case .roadType:
+                ForEach(RoadClass.allCases) { road in
+                    Stepper(value: Binding(get: { session.roadMPH(road) },
+                                           set: { session.setRoadMPH($0, for: road) }),
+                            in: MovementSpeed.mphRange, step: 0.5) {
+                        Text("\(road.title) · \(session.roadMPH(road), specifier: "%.1f") mph")
+                    }
+                }
+                Text("Road types are estimated from Apple Maps turn directions.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            case .recorded:
+                Text("Plays back the speed you drove when you recorded it.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            case .target:
+                if let pace = selectedRoadRoute?.estimatedSpeedMPH {
+                    Toggle("Use Apple Maps estimated pace", isOn: $useEstimatedPace)
+                        .onChange(of: useEstimatedPace) { _, enabled in
+                            if enabled { onApplyMapPace() }
+                        }
+                    Text("Maps estimates \(pace, specifier: "%.1f") mph on average for this route. You can override it below.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                MovementSpeedControls(onManualChange: { useEstimatedPace = false })
+            }
+            if source != .target {
+                Toggle("Vary speed ±10%", isOn: $session.speedVariationEnabled)
+            }
+        }
     }
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Speed") {
-                    if let pace = selectedRoadRoute?.estimatedSpeedMPH {
-                        Toggle("Use Apple Maps estimated pace", isOn: $useEstimatedPace)
-                            .onChange(of: useEstimatedPace) { _, enabled in
-                                if enabled { onApplyMapPace() }
-                            }
-                        Text("Maps estimates \(pace, specifier: "%.1f") mph on average for this route. You can override it below.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    MovementSpeedControls(onManualChange: { useEstimatedPace = false })
-                }
+                speedSection
 
                 Section("Route estimate") {
                     if path.count >= 2, distance > 0 {
@@ -144,8 +181,10 @@ struct RoutePlannerSheet: View {
                     }
                 }
 
+                RecordingSection(recorder: session.recorder, onLoad: onLoadRecording)
+
                 Section {
-                    Text("Travel mode selects roads or footpaths. Target speed applies during playback and at full joystick movement. Turn on speed variation for changes of up to 10%.")
+                    Text("Travel mode selects roads or footpaths. The joystick always uses target speed at full movement. Turn on speed variation for changes of up to 10%.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -160,7 +199,7 @@ struct RoutePlannerSheet: View {
                         }
                     }
                     Button {
-                        scheduleSaved = session.scheduleRoute(path, name: scheduledName, startsAt: scheduledAt)
+                        scheduleSaved = session.scheduleRoute(path, name: scheduledName, startsAt: scheduledAt, hints: hints)
                     } label: {
                         Label("Schedule route", systemImage: "calendar.badge.plus")
                     }
@@ -185,5 +224,57 @@ struct RoutePlannerSheet: View {
     private func coordText(_ c: CLLocationCoordinate2D?) -> String {
         guard let c else { return "—" }
         return String(format: "%.5f, %.5f", c.latitude, c.longitude)
+    }
+}
+
+private struct RecordingSection: View {
+    @ObservedObject var recorder: RouteRecorder
+    var onLoad: (RecordedRoute) -> Void
+    @EnvironmentObject private var session: SpoofSession
+
+    var body: some View {
+        Section("Record a real route") {
+            if recorder.isRecording {
+                LabeledContent("Points", value: String(recorder.fixCount))
+                LabeledContent("Distance", value: RouteTiming.distanceText(recorder.recordedDistance))
+                if let start = recorder.startedAt {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        LabeledContent("Elapsed", value: RouteTiming.durationText(context.date.timeIntervalSince(start)))
+                    }
+                }
+                TextField("Recording name", text: $recorder.draftName)
+                Button("Stop and save") { recorder.stop(save: true, name: recorder.draftName) }
+                Button("Discard", role: .destructive) { recorder.stop(save: false, name: "") }
+            } else {
+                Button("Start recording") { session.startRecording() }
+                    .disabled(session.simulated != nil)
+                if session.simulated != nil {
+                    Text("Stop simulating first. Recording uses this phone's real GPS.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Text("Allow location Always and keep RimoSpoof running while you drive.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                ForEach(recorder.savedRoutes) { route in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(route.name)
+                            Text("\(RouteTiming.distanceText(route.distance)) · \(RouteTiming.durationText(route.duration)) · \(route.averageMPH, specifier: "%.1f") mph")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Load") { onLoad(route) }
+                            .buttonStyle(.borderless)
+                            .disabled(session.routePlaybackActive)
+                    }
+                }
+                .onDelete { offsets in
+                    let ids = offsets.map { recorder.savedRoutes[$0].id }
+                    ids.forEach { recorder.delete($0) }
+                }
+            }
+            if let error = recorder.lastError {
+                Text(error).font(.footnote).foregroundStyle(.red)
+            }
+        }
     }
 }

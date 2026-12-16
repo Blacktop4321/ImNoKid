@@ -6,6 +6,7 @@ struct RoadRoute: Identifiable {
     let id = UUID()
     let name: String
     let coordinates: [CLLocationCoordinate2D]
+    let roadClasses: [RoadClass]?
     let distance: CLLocationDistance
     let expectedTravelTime: TimeInterval
 
@@ -26,14 +27,12 @@ enum RouteBuilder {
     ) async throws -> [RoadRoute] {
         if waypoints.isEmpty {
             return try await directions(from: start, to: end, mode: mode, alternatives: true)
-                .map { route in
-                    RoadRoute(name: route.name, coordinates: sample(polyline: route.polyline, every: 12),
-                              distance: route.distance, expectedTravelTime: route.expectedTravelTime)
-                }
+                .map { sampledRoute($0, mode: mode) }
         }
 
         let stops = [start] + waypoints + [end]
         var coordinates: [CLLocationCoordinate2D] = []
+        var classes: [RoadClass]? = mode == .drive ? [] : nil
         var distance = 0.0
         var expectedTravelTime = 0.0
         for (origin, destination) in zip(stops, stops.dropFirst()) {
@@ -43,13 +42,49 @@ enum RouteBuilder {
             guard separation >= 1 else { continue }
             let routes = try await directions(from: origin, to: destination, mode: mode, alternatives: false)
             let route = routes[0]
-            coordinates.append(contentsOf: sample(polyline: route.polyline, every: 12))
+            let leg = sampledRoute(route, mode: mode)
+            let overlap = mode == .drive && joins(coordinates.last, leg.coordinates.first)
+            if let legClasses = leg.roadClasses {
+                if !coordinates.isEmpty && !overlap { classes?.append(legClasses[0]) }
+                classes?.append(contentsOf: legClasses)
+            } else {
+                classes = nil
+            }
+            coordinates.append(contentsOf: leg.coordinates.dropFirst(overlap ? 1 : 0))
             distance += route.distance
             expectedTravelTime += route.expectedTravelTime
         }
         guard coordinates.count >= 2 else { throw noRoute }
-        return [RoadRoute(name: "Via map points", coordinates: coordinates,
+        return [RoadRoute(name: "Via map points", coordinates: coordinates, roadClasses: classes,
                           distance: distance, expectedTravelTime: expectedTravelTime)]
+    }
+
+    private static func joins(_ a: CLLocationCoordinate2D?, _ b: CLLocationCoordinate2D?) -> Bool {
+        guard let a, let b else { return false }
+        return CLLocation(latitude: a.latitude, longitude: a.longitude)
+            .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)) <= 1
+    }
+
+    @MainActor
+    private static func sampledRoute(_ route: MKRoute, mode: TravelMode) -> RoadRoute {
+        var coordinates: [CLLocationCoordinate2D] = []
+        var classes: [RoadClass] = []
+        if mode == .drive {
+            for step in route.steps where step.polyline.pointCount >= 2 {
+                let points = sample(polyline: step.polyline, every: 12)
+                let road = RoadClassifier.roadClass(instructions: step.instructions, distanceMeters: step.distance)
+                let overlap = joins(coordinates.last, points.first)
+                for point in points.dropFirst(overlap ? 1 : 0) {
+                    if !coordinates.isEmpty { classes.append(road) }
+                    coordinates.append(point)
+                }
+            }
+        }
+        let fallback = coordinates.count < 2
+        return RoadRoute(name: route.name,
+                         coordinates: fallback ? sample(polyline: route.polyline, every: 12) : coordinates,
+                         roadClasses: fallback ? nil : classes,
+                         distance: route.distance, expectedTravelTime: route.expectedTravelTime)
     }
 
     @MainActor
@@ -106,29 +141,17 @@ enum GPXCodec {
         let data = try Data(contentsOf: url)
         let text = String(decoding: data, as: UTF8.self)
         var coords: [CLLocationCoordinate2D] = []
-        let pattern = #"lat="([^"]+)"[^>]*lon="([^"]+)""#
+        let pattern = #"<[^>]*?\blat\s*=\s*["']([^"']+)["'][^>]*?\blon\s*=\s*["']([^"']+)["']|<[^>]*?\blon\s*=\s*["']([^"']+)["'][^>]*?\blat\s*=\s*["']([^"']+)["']"#
         let regex = try NSRegularExpression(pattern: pattern)
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
         regex.enumerateMatches(in: text, range: range) { match, _, _ in
-            guard let match,
-                  let latR = Range(match.range(at: 1), in: text),
-                  let lonR = Range(match.range(at: 2), in: text),
+            guard let match else { return }
+            let reversed = match.range(at: 1).location == NSNotFound
+            guard let latR = Range(match.range(at: reversed ? 4 : 1), in: text),
+                  let lonR = Range(match.range(at: reversed ? 3 : 2), in: text),
                   let lat = Double(text[latR]),
                   let lon = Double(text[lonR]) else { return }
             coords.append(CLLocationCoordinate2D(latitude: lat, longitude: lon))
-        }
-        // Also support lon before lat
-        if coords.isEmpty {
-            let alt = #"lon="([^"]+)"[^>]*lat="([^"]+)""#
-            let altRegex = try NSRegularExpression(pattern: alt)
-            altRegex.enumerateMatches(in: text, range: range) { match, _, _ in
-                guard let match,
-                      let lonR = Range(match.range(at: 1), in: text),
-                      let latR = Range(match.range(at: 2), in: text),
-                      let lon = Double(text[lonR]),
-                      let lat = Double(text[latR]) else { return }
-                coords.append(CLLocationCoordinate2D(latitude: lat, longitude: lon))
-            }
         }
         guard !coords.isEmpty else {
             throw NSError(domain: "RimoSpoof", code: 2, userInfo: [NSLocalizedDescriptionKey: "No track points found in GPX"])

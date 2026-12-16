@@ -37,6 +37,10 @@ private struct ScheduledRouteRow: View {
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var pairing: PairingStore
 
+    private var speedLabel: String {
+        route.source == .target ? String(format: "%.1f mph", route.speedMPH) : route.source.title
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
@@ -47,7 +51,7 @@ private struct ScheduledRouteRow: View {
                     .foregroundStyle(route.status == .waiting ? LocusTheme.accent : LocusTheme.statusWarn)
             }
             Text(route.startsAt.formatted(date: .abbreviated, time: .shortened)).font(.subheadline)
-            Text("\(String(format: "%.1f mph", route.speedMPH)) · \(RouteTiming.distanceText(route.distance)) · \(RouteTiming.durationText(route.duration))")
+            Text("\(speedLabel) · \(RouteTiming.distanceText(route.distance)) · \(RouteTiming.durationText(route.duration))")
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             Text(InjectionMode(rawValue: route.injectionMode)?.title ?? "Unknown engine")
                 .font(.caption).foregroundStyle(.secondary)

@@ -18,6 +18,13 @@ enum MovementSpeed {
         value / metersPerSecondPerMPH
     }
 
+    static func ramped(current: Double, target: Double, elapsed: Double) -> Double {
+        guard current.isFinite, current >= 0, target.isFinite, target >= 0,
+              elapsed.isFinite, elapsed >= 0 else { return target }
+        return target > current ? min(target, current + 2.5 * elapsed)
+                                : max(target, current - 3.5 * elapsed)
+    }
+
     struct Step {
         let distanceMeters: Double
         let delaySeconds: Double

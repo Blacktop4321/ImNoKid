@@ -3,6 +3,11 @@ import SwiftUI
 struct UpdateLogView: View {
     var body: some View {
         List {
+            Section("1.4.0") {
+                Text("Set residential, main road, and highway speeds for driving routes.")
+                Text("Record a drive with real GPS and replay it at recorded speeds.")
+                Text("Route estimates and schedules now use your selected speed source.")
+            }
             Section("1.3.1") {
                 Text("Raised the route and joystick speed cap to 200 mph.")
             }

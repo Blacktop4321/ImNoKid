@@ -1,7 +1,7 @@
-RIMOSPOOF 1.3.1
+RIMOSPOOF 1.4.0
 
 INSTALL / UPDATE
-Sign RimoSpoof-1.3.1-unsigned.ipa with your usual sideloading tool and install it.
+Sign RimoSpoof-1.4.0-unsigned.ipa with your usual sideloading tool and install it.
 Use the same Apple account and bundle identifier as the previous Locus install
 to install as an update. Do not delete the old app first if you want to keep its
 pairing file, favorites, and recents. The app now appears as RimoSpoof.
@@ -18,6 +18,20 @@ to play or schedule it.
 Use Apple Maps estimated pace to match the route's estimated average speed.
 Moving the speed slider or stepper switches to manual speed. The estimate
 does not provide posted limits or speed readings for individual roads.
+
+ROAD-TYPE SPEEDS
+Choose Drive and find a route. In Routes > Speed, Road type is selected by default; adjust
+the three speeds in 0.5 mph steps. Apple Maps turn directions help estimate
+road types. These estimates do not indicate posted limits. Choose Target
+to use one speed or the Apple Maps average. Schedules save your speed settings.
+
+RECORDING A REAL ROUTE
+Stop simulating first. Before driving, open Routes > Record a real route
+and tap Start recording. Allow Always location access and keep RimoSpoof
+running. Once parked, enter a name and tap Stop and save, or choose Discard.
+Tap Load to use the original points and recorded speeds. Choose Target to
+override them. The app saves up to 20 drives locally and automatically saves
+at 10,000 points. Swipe a saved recording to delete it.
 
 ROUTE TIME
 Open Routes, build a road route, draw a path, or import GPX. The Route estimate

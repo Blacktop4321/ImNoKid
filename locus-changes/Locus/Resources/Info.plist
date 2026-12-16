@@ -39,9 +39,9 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>RimoSpoof uses your real location so you can aim the map and return home after teleporting.</string>
+	<string>RimoSpoof uses your real location to center the map, return home after teleporting, and record drives you start.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>RimoSpoof keeps a light location session alive so simulated GPS can stay active in the background.</string>
+	<string>RimoSpoof uses background location to keep simulated GPS active or to record your drive while the screen is locked. Recordings are saved on this device.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>RimoSpoof reads your phone's activity during Movement check to help diagnose driving detection.</string>
 	<key>NSLocalNetworkUsageDescription</key>
