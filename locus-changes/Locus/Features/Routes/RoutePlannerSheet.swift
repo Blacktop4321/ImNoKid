@@ -7,6 +7,7 @@ struct RoutePlannerSheet: View {
     @Binding var isRouting: Bool
     var path: [CLLocationCoordinate2D]
     var hints: RouteSpeedHints
+    var osmStatus: String?
     var onLoadRecording: (RecordedRoute) -> Void
     var roadRoutes: [RoadRoute]
     @Binding var useEstimatedPace: Bool
@@ -40,6 +41,14 @@ struct RoutePlannerSheet: View {
     private var speedSection: some View {
         let source = hints.availableSource(session.routeSpeedSource)
         return Section("Speed") {
+            if session.travelMode == .drive {
+                Toggle("Use OpenStreetMap speed limits and stops", isOn: $session.useOSMRoadData)
+                if let osmStatus {
+                    Text(osmStatus).font(.footnote).foregroundStyle(.secondary)
+                }
+                Text("Sends this route's area to the public Overpass API. Map data © OpenStreetMap contributors.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if hints != .none {
                 Picker("Speed source", selection: Binding(
                     get: { hints.availableSource(session.routeSpeedSource) },
@@ -60,7 +69,7 @@ struct RoutePlannerSheet: View {
                         Text("\(road.title) · \(session.roadMPH(road), specifier: "%.1f") mph")
                     }
                 }
-                Text("Road types are estimated from Apple Maps turn directions.")
+                Text("Uses posted speed limits from OpenStreetMap where known, otherwise these road-type speeds.")
                     .font(.footnote).foregroundStyle(.secondary)
             case .recorded:
                 Text("Plays back the speed you drove when you recorded it.")
@@ -75,6 +84,10 @@ struct RoutePlannerSheet: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 MovementSpeedControls(onManualChange: { useEstimatedPace = false })
+            }
+            if source != .recorded, hints.stops?.isEmpty == false {
+                Text("Stops fully at stop signs. Traffic lights are random: about 40% green, otherwise a 5–40 second red.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             if source != .target {
                 Toggle("Vary speed ±10%", isOn: $session.speedVariationEnabled)

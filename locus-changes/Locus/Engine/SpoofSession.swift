@@ -73,6 +73,10 @@ enum SpoofStatus: Equatable {
 final class SpoofSession: ObservableObject {
     let recorder: RouteRecorder
     @Published private(set) var activeRouteHints = RouteSpeedHints.none
+    @Published var useOSMRoadData: Bool = UserDefaults.standard.object(forKey: "locus.useOSMRoadData") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(useOSMRoadData, forKey: "locus.useOSMRoadData") }
+    }
+    private var holdingRouteStop = false
     @Published var routeSpeedSource: RouteSpeedSource = RouteSpeedSource(
         rawValue: UserDefaults.standard.string(forKey: "locus.routeSpeedSource") ?? ""
     ) ?? .roadType {
@@ -198,7 +202,12 @@ final class SpoofSession: ObservableObject {
         let source = routeSpeedSource
         let target = speedMPH
         let speeds = roadSpeedMPH
-        return SegmentSpeeds.seconds(lengths: lengths, fromSegment: segment, distanceInSegment: traveled) {
+        var waits = 0.0
+        if hints.availableSource(source) != .recorded, let stops = hints.stops {
+            let position = lengths.prefix(segment).reduce(traveled, +)
+            waits = SegmentSpeeds.expectedStopSeconds(stops: stops, after: position)
+        }
+        return waits + SegmentSpeeds.seconds(lengths: lengths, fromSegment: segment, distanceInSegment: traveled) {
             SegmentSpeeds.mph(segment: $0, source: source, hints: hints,
                               roadMPH: { speeds[$0] ?? $0.defaultMPH }, targetMPH: target)
         }
@@ -390,6 +399,9 @@ final class SpoofSession: ObservableObject {
             )
             var currentSpeed: Double?
             var elapsed = 0.0
+            var nextStopIndex = 0
+            var nextStopWait: Double?
+            let stops = self.activeRouteHints.stops ?? []
             while !progress.hasFinished {
                 if Task.isCancelled || self.routeGeneration != generation || self.status.isDropped || self.status == .idle { return }
                 progress.rebaseClock(to: self.routeClockResetTime)
@@ -398,12 +410,51 @@ final class SpoofSession: ObservableObject {
                     do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
                     continue
                 }
+                let traveled = progress.totalDistance - progress.remainingDistance
+                let usesStops = !stops.isEmpty && self.activeRouteHints.availableSource(self.routeSpeedSource) != .recorded
+                var brakingDistance: Double?
+                if usesStops, nextStopIndex < stops.count {
+                    let stop = stops[nextStopIndex]
+                    let gap = stop.distance - traveled
+                    if gap < -1 {
+                        nextStopIndex += 1
+                        nextStopWait = nil
+                        continue
+                    }
+                    let wait = nextStopWait ?? RouteStop.waitSeconds(
+                        kind: stop.kind, roll: Double.random(in: 0...1), fraction: Double.random(in: 0...1))
+                    nextStopWait = wait
+                    if wait > 0, gap <= 1 {
+                        guard await self.holdStop(seconds: wait, generation: generation, pairing: pairing) else { return }
+                        nextStopIndex += 1
+                        nextStopWait = nil
+                        currentSpeed = 0
+                        elapsed = 0
+                        progress.rebaseClock(to: ProcessInfo.processInfo.systemUptime)
+                        continue
+                    } else if wait > 0 {
+                        brakingDistance = gap
+                    } else if gap <= 0 {
+                        nextStopIndex += 1
+                        nextStopWait = nil
+                        continue
+                    }
+                }
                 let mph = self.plannedMPH(progress.segmentIndex, hints: self.activeRouteHints)
-                let planned = MovementSpeed.metersPerSecond(forMPH: mph)
+                var planned = MovementSpeed.metersPerSecond(forMPH: mph)
                     * (self.speedVariationEnabled ? Double.random(in: 0.9...1.1) : 1)
-                let speed = MovementSpeed.ramped(current: currentSpeed ?? planned, target: planned, elapsed: elapsed)
-                guard speed.isFinite, speed > 0 else { return }
-                let interval = min(MovementSpeed.maximumStepSeconds, progress.remainingInSegment / speed)
+                if let gap = brakingDistance {
+                    planned = min(planned, max(MovementSpeed.minimumRollingSpeed,
+                                               MovementSpeed.brakingCap(distanceToStop: gap - 1)))
+                }
+                let ramped = MovementSpeed.ramped(current: currentSpeed ?? planned, target: planned, elapsed: elapsed)
+                guard ramped.isFinite else { return }
+                let speed = usesStops ? max(ramped, MovementSpeed.minimumRollingSpeed) : ramped
+                guard speed > 0 else { return }
+                var interval = min(MovementSpeed.maximumStepSeconds, progress.remainingInSegment / speed)
+                if let gap = brakingDistance {
+                    interval = min(interval, max(0.05, (gap - 0.5) / speed))
+                }
                 let deadline = progress.lastUpdateTime + interval
                 let delay = max(0, deadline - ProcessInfo.processInfo.systemUptime)
                 do {
@@ -420,6 +471,10 @@ final class SpoofSession: ObservableObject {
                 let now = ProcessInfo.processInfo.systemUptime
                 elapsed = min(PlaybackProgress.maximumCatchUpSeconds, now - progress.lastUpdateTime)
                 currentSpeed = speed
+                // A late wake-up can exceed the planned interval. Discard excess catch-up at a stop.
+                if let gap = brakingDistance {
+                    progress.rebaseClock(to: now - (gap - 0.5) / speed)
+                }
                 progress.advance(to: now, metersPerSecond: speed)
                 self.routeSegment = progress.segmentIndex
                 self.routeSegmentDistance = progress.distanceInSegment
@@ -448,6 +503,31 @@ final class SpoofSession: ObservableObject {
         }
     }
 
+    private func holdStop(seconds: Double, generation: UUID, pairing: PairingStore) async -> Bool {
+        guard let coordinate = simulated else { return false }
+        holdingRouteStop = true
+        defer {
+            if routeGeneration == generation { holdingRouteStop = false }
+        }
+        var remaining = seconds
+        var resendAt = 0.0
+        while remaining > 0 {
+            guard !Task.isCancelled, routeGeneration == generation, !status.isDropped, status != .idle else { return false }
+            let start = ProcessInfo.processInfo.systemUptime
+            if start >= resendAt {
+                apply(coordinate, pairing: pairing, markRecent: false, speed: 0, course: -1)
+                guard routeGeneration == generation, !status.isDropped, status != .idle else { return false }
+                resendAt = start + 5
+            }
+            do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return false }
+            guard !Task.isCancelled, routeGeneration == generation, !status.isDropped, status != .idle else { return false }
+            if !routePaused {
+                remaining -= max(0, ProcessInfo.processInfo.systemUptime - max(start, routeClockResetTime))
+            }
+        }
+        return true
+    }
+
     func toggleRoutePause() {
         guard routePlaybackActive else { return }
         routePaused.toggle()
@@ -470,6 +550,7 @@ final class SpoofSession: ObservableObject {
         routeTask?.cancel()
         routeTask = nil
         routeGeneration = nil
+        holdingRouteStop = false
         routePlaybackActive = false
         routePaused = false
         routeTotalDistance = 0
@@ -498,7 +579,8 @@ final class SpoofSession: ObservableObject {
             startsAt: startsAt, speedMPH: speedMPH, variationEnabled: speedVariationEnabled,
             travelMode: travelMode.rawValue, injectionMode: injectionMode.rawValue,
             roadClasses: hints.roadClasses, recordedMPH: hints.recordedMPH,
-            speedSource: routeSpeedSource.rawValue, roadSpeedMPH: roadSpeedSettings)
+            speedSource: routeSpeedSource.rawValue, roadSpeedMPH: roadSpeedSettings,
+            speedLimitMPH: hints.speedLimitMPH, stops: hints.stops)
         guard route.isValid else {
             lastError = "Use a valid route with 2–10,000 points and two different locations."
             return false
@@ -797,7 +879,8 @@ final class SpoofSession: ObservableObject {
             Task { @MainActor in
                 guard let self, self.resendTimer != nil,
                       !self.enforceAutoStop(pairing: pairing), let sim = self.simulated,
-                      (!self.routePlaybackActive || self.routePaused), !self.joystickActive else { return }
+                      !self.holdingRouteStop, (!self.routePlaybackActive || self.routePaused),
+                      !self.joystickActive else { return }
                 _ = self.send(sim, pairing: pairing, speed: 0, course: -1)
             }
         }

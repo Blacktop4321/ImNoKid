@@ -5,6 +5,14 @@ enum MovementSpeed {
     static let mphRange: ClosedRange<Double> = 0.5...200
     static let maximumStepSeconds = 0.5
 
+    static let comfortableBraking = 2.5
+    static let minimumRollingSpeed = 1.0
+
+    static func brakingCap(distanceToStop: Double) -> Double {
+        guard distanceToStop.isFinite else { return 0 }
+        return sqrt(2 * comfortableBraking * max(0, distanceToStop))
+    }
+
     static func normalizedMPH(_ value: Double) -> Double {
         guard value.isFinite else { return mphRange.lowerBound }
         return min(mphRange.upperBound, max(mphRange.lowerBound, value))

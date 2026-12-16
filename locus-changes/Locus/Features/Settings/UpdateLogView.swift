@@ -3,6 +3,10 @@ import SwiftUI
 struct UpdateLogView: View {
     var body: some View {
         List {
+            Section("1.5.0") {
+                item("OpenStreetMap road data", "Drive using mapped speed limits and road types on Apple Maps routes, drawn paths, and GPX imports. Turn off public Overpass queries in the Speed section.", "map")
+                item("Traffic lights and stop signs", "Brake for mapped stops and simulated red lights. Trip estimates and scheduled drives include expected waits.", "stop.circle")
+            }
             Section("1.4.0") {
                 Text("Set residential, main road, and highway speeds for driving routes.")
                 Text("Record a drive with real GPS and replay it at recorded speeds.")

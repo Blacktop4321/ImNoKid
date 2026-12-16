@@ -50,9 +50,27 @@ enum RouteSpeedSource: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+struct RouteStop: Codable, Equatable {
+    enum Kind: String, Codable { case trafficSignal, stopSign }
+    var distance: Double
+    var kind: Kind
+
+    static func waitSeconds(kind: Kind, roll: Double, fraction: Double) -> Double {
+        let f = min(1, max(0, fraction))
+        switch kind {
+        case .stopSign: return 1.5 + 2.5 * f
+        case .trafficSignal: return min(1, max(0, roll)) < 0.4 ? 0 : 5 + 35 * f
+        }
+    }
+
+    var expectedWait: Double { kind == .stopSign ? 2.75 : 13.5 }
+}
+
 struct RouteSpeedHints: Equatable {
     var roadClasses: [RoadClass]?
     var recordedMPH: [Double]?
+    var speedLimitMPH: [Double?]? = nil
+    var stops: [RouteStop]? = nil
     static let none = RouteSpeedHints()
 
     func validated(segmentCount: Int) -> RouteSpeedHints {
@@ -62,23 +80,42 @@ struct RouteSpeedHints: Equatable {
             recordedMPH?.allSatisfy({ $0.isFinite && MovementSpeed.mphRange.contains($0) }) != true {
             result.recordedMPH = nil
         }
+        if let limits = speedLimitMPH,
+           limits.count != segmentCount || limits.contains(where: { value in
+               guard let value else { return false }
+               return !value.isFinite || !MovementSpeed.mphRange.contains(value)
+           }) {
+            result.speedLimitMPH = nil
+        }
+        if let stops {
+            result.stops = stops.allSatisfy { $0.distance.isFinite && $0.distance >= 0 }
+                ? stops.sorted { $0.distance < $1.distance } : nil
+        }
         return result
     }
 
     /// The source playback actually uses: a missing recording falls back to road types, then target.
     func availableSource(_ source: RouteSpeedSource) -> RouteSpeedSource {
         if source == .recorded, recordedMPH != nil { return .recorded }
-        if source != .target, roadClasses != nil { return .roadType }
+        if source != .target, roadClasses != nil || speedLimitMPH != nil { return .roadType }
         return .target
     }
 }
 
 enum SegmentSpeeds {
+    static func expectedStopSeconds(stops: [RouteStop]?, after traveled: Double) -> TimeInterval {
+        (stops ?? []).reduce(0.0) { $0 + ($1.distance > traveled ? $1.expectedWait : 0) }
+    }
+
     static func mph(segment: Int, source: RouteSpeedSource, hints: RouteSpeedHints,
                     roadMPH: (RoadClass) -> Double, targetMPH: Double) -> Double {
         let source = hints.availableSource(source)
         if source == .recorded, let values = hints.recordedMPH, values.indices.contains(segment) {
             return MovementSpeed.normalizedMPH(values[segment])
+        }
+        if source == .roadType, let limits = hints.speedLimitMPH,
+           limits.indices.contains(segment), let limit = limits[segment] {
+            return MovementSpeed.normalizedMPH(limit)
         }
         if source == .roadType, let classes = hints.roadClasses, classes.indices.contains(segment) {
             return MovementSpeed.normalizedMPH(roadMPH(classes[segment]))

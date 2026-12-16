@@ -24,6 +24,16 @@ struct RouteFeatureChecks {
         old.roadSpeedMPH = ["mainRoad": 37]
         precondition(old.isValid)
         close(old.duration, RouteTiming.seconds(distance: old.distance, speedMPH: 37))
+        let v14 = try JSONEncoder().encode(old)
+        let previous = try JSONDecoder().decode(ScheduledRoute.self, from: v14)
+        precondition(previous.isValid && previous.roadClasses == [.mainRoad])
+        precondition(previous.speedLimitMPH == nil && previous.stops == nil)
+        old.speedLimitMPH = [25]
+        old.stops = [RouteStop(distance: 100, kind: .trafficSignal)]
+        let encoded = try JSONEncoder().encode(old)
+        let drive = try JSONDecoder().decode(ScheduledRoute.self, from: encoded)
+        precondition(drive.isValid && drive.hints == old.hints)
+        close(drive.duration, RouteTiming.seconds(distance: drive.distance, speedMPH: 25) + 13.5)
         old.recordedMPH = [18]
         old.speedSource = "recorded"
         close(old.duration, RouteTiming.seconds(distance: old.distance, speedMPH: 18))

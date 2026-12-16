@@ -13,6 +13,10 @@ struct MapHomeView: View {
     @State private var routeEnd: CLLocationCoordinate2D?
     @State private var routeCoords: [CLLocationCoordinate2D] = []
     @State private var loadedRecording: RecordedRoute?
+    @State private var osmProfile: OSMRouteProfile?
+    @State private var osmStatus: String?
+    @State private var osmTask: Task<Void, Never>?
+    @State private var osmToken: UUID?
     @State private var roadRoutes: [RoadRoute] = []
     @State private var selectedRoadRouteID: UUID?
     @State private var useEstimatedPace = false
@@ -172,7 +176,9 @@ struct MapHomeView: View {
         }
         .onChange(of: session.travelMode) { _, _ in
             if activeRouteRequest != nil || !roadRoutes.isEmpty { clearRoadOptions() }
+            refreshRoadData()
         }
+        .onChange(of: session.useOSMRoadData) { _, _ in refreshRoadData() }
         .onChange(of: session.pin?.latitude) { _, newValue in
             if newValue == nil { pinSelected = false }
         }
@@ -192,6 +198,7 @@ struct MapHomeView: View {
                 isRouting: $isRouting,
                 path: routeCoords.isEmpty ? drawnPath : routeCoords,
                 hints: currentHints,
+                osmStatus: osmStatus,
                 onLoadRecording: loadRecording,
                 roadRoutes: roadRoutes,
                 useEstimatedPace: $useEstimatedPace,
@@ -243,9 +250,55 @@ struct MapHomeView: View {
 
     private var currentHints: RouteSpeedHints {
         guard !routeCoords.isEmpty else { return .none }
-        let hints = RouteSpeedHints(roadClasses: selectedRoadRoute?.roadClasses,
-                                    recordedMPH: selectedRoadRoute == nil ? loadedRecording?.segmentMPH : nil)
-        return hints.validated(segmentCount: routeCoords.count - 1)
+        let count = routeCoords.count - 1
+        if let loadedRecording, selectedRoadRoute == nil {
+            return RouteSpeedHints(recordedMPH: loadedRecording.segmentMPH).validated(segmentCount: count)
+        }
+        return OSMRouteMatcher.merge(profile: osmProfile, mapKitClasses: selectedRoadRoute?.roadClasses,
+                                     segmentCount: count).validated(segmentCount: count)
+    }
+
+    private func clearRoadData() {
+        osmTask?.cancel()
+        osmTask = nil
+        osmToken = nil
+        osmProfile = nil
+        osmStatus = nil
+    }
+
+    private func refreshRoadData() {
+        clearRoadData()
+        guard session.travelMode == .drive, session.useOSMRoadData,
+              loadedRecording == nil, routeCoords.count >= 2 else { return }
+        let token = UUID()
+        osmToken = token
+        osmStatus = "Loading OpenStreetMap road data…"
+        let points = routeCoords.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) }
+        osmTask = Task { @MainActor in
+            defer {
+                if osmToken == token { osmTask = nil }
+            }
+            do {
+                let profile = try await OverpassClient.profile(route: points)
+                guard !Task.isCancelled, osmToken == token else { return }
+                guard profile.matchedFraction >= 0.2 else {
+                    osmStatus = "No OpenStreetMap roads matched this route."
+                    return
+                }
+                osmProfile = profile
+                let percent = Int((profile.limitFraction * 100).rounded())
+                let lights = profile.stops.filter { $0.kind == .trafficSignal }.count
+                let signs = profile.stops.count - lights
+                let lightText = lights == 1 ? "1 traffic light" : "\(lights) traffic lights"
+                let signText = signs == 1 ? "1 stop sign" : "\(signs) stop signs"
+                osmStatus = "OpenStreetMap: speed limits on \(percent)% of route · \(lightText) · \(signText)"
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, osmToken == token else { return }
+                osmStatus = "Road data unavailable: \(error.localizedDescription)"
+            }
+        }
     }
 
     private func loadRecording(_ route: RecordedRoute) {
@@ -513,6 +566,7 @@ struct MapHomeView: View {
     }
 
     private func clearRoadOptions() {
+        clearRoadData()
         routeRequest?.cancel()
         routeRequest = nil
         activeRouteRequest = nil
@@ -565,6 +619,7 @@ struct MapHomeView: View {
         routeCoords = route.coordinates
         applyMapPace()
         frameRoute(route.coordinates)
+        refreshRoadData()
     }
 
     private func applyMapPace() {
@@ -589,6 +644,7 @@ struct MapHomeView: View {
         routeCoords = RouteBuilder.sample(coordinates: drawnPath, every: 10)
         drawnPath.removeAll()
         drawMode = false
+        refreshRoadData()
     }
 
     private func playRoute() {
@@ -609,6 +665,7 @@ struct MapHomeView: View {
             useEstimatedPace = false
             loadedRecording = nil
             routeCoords = RouteBuilder.sample(coordinates: coords, every: 10)
+            refreshRoadData()
             if let first = coords.first {
                 session.pin = first
                 position = .region(MKCoordinateRegion(center: first, latitudinalMeters: 2000, longitudinalMeters: 2000))

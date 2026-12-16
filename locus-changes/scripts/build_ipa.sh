@@ -28,6 +28,10 @@ xcrun swiftc Locus/Support/MovementSpeed.swift Locus/Support/PlaybackProgress.sw
   Locus/Support/RecordedRoute.swift Locus/Support/ScheduledRoute.swift scripts/check_route_features.swift \
   -o "$build_root/check-route-features"
 "$build_root/check-route-features"
+xcrun swiftc Locus/Support/MovementSpeed.swift Locus/Support/RouteTiming.swift \
+  Locus/Support/RouteSpeedProfile.swift Locus/Support/OSMRouteMatcher.swift \
+  scripts/check_osm_matching.swift -o "$build_root/check-osm-matching"
+"$build_root/check-osm-matching"
 
 xcodegen generate
 if ! xcodebuild \
@@ -55,5 +59,5 @@ mkdir -p "$package_root/Payload"
 cp -R "$app_path" "$package_root/Payload/RimoSpoof.app"
 cp LICENSE "$package_root/Payload/RimoSpoof.app/LocusLicense.txt"
 ditto -c -k --sequesterRsrc --keepParent \
-  "$package_root/Payload" "$repo_root/dist/RimoSpoof-1.4.0-unsigned.ipa"
-echo "Created dist/RimoSpoof-1.4.0-unsigned.ipa. Sign it with your sideloading tool before installing."
+  "$package_root/Payload" "$repo_root/dist/RimoSpoof-1.5.0-unsigned.ipa"
+echo "Created dist/RimoSpoof-1.5.0-unsigned.ipa. Sign it with your sideloading tool before installing."

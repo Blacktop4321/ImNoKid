@@ -18,9 +18,12 @@ struct ScheduledRoute: Codable, Identifiable {
     var recordedMPH: [Double]? = nil
     var speedSource: String? = nil
     var roadSpeedMPH: [String: Double]? = nil
+    var speedLimitMPH: [Double?]? = nil
+    var stops: [RouteStop]? = nil
 
     var hints: RouteSpeedHints {
-        RouteSpeedHints(roadClasses: roadClasses, recordedMPH: recordedMPH)
+        RouteSpeedHints(roadClasses: roadClasses, recordedMPH: recordedMPH,
+                        speedLimitMPH: speedLimitMPH, stops: stops)
     }
 
     var source: RouteSpeedSource {
@@ -30,7 +33,8 @@ struct ScheduledRoute: Codable, Identifiable {
     var distance: Double { RouteTiming.segmentLengths(points).reduce(0, +) }
     var duration: TimeInterval {
         let selected = source
-        return SegmentSpeeds.seconds(lengths: RouteTiming.segmentLengths(points), fromSegment: 0,
+        let waits = selected == .recorded ? 0 : SegmentSpeeds.expectedStopSeconds(stops: stops, after: 0)
+        return waits + SegmentSpeeds.seconds(lengths: RouteTiming.segmentLengths(points), fromSegment: 0,
                                      distanceInSegment: 0) { index in
             SegmentSpeeds.mph(segment: index, source: selected, hints: hints,
                               roadMPH: { roadSpeedMPH?[$0.rawValue] ?? speedMPH }, targetMPH: speedMPH)

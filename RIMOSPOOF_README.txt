@@ -1,7 +1,7 @@
-RIMOSPOOF 1.4.0
+RIMOSPOOF 1.5.0
 
 INSTALL / UPDATE
-Sign RimoSpoof-1.4.0-unsigned.ipa with your usual sideloading tool and install it.
+Sign RimoSpoof-1.5.0-unsigned.ipa with your usual sideloading tool and install it.
 Use the same Apple account and bundle identifier as the previous Locus install
 to install as an update. Do not delete the old app first if you want to keep its
 pairing file, favorites, and recents. The app now appears as RimoSpoof.
@@ -24,6 +24,17 @@ Choose Drive and find a route. In Routes > Speed, Road type is selected by defau
 the three speeds in 0.5 mph steps. Apple Maps turn directions help estimate
 road types. These estimates do not indicate posted limits. Choose Target
 to use one speed or the Apple Maps average. Schedules save your speed settings.
+
+OPENSTREETMAP SPEED LIMITS AND STOPS
+In Drive mode, routes, drawn paths and GPX imports look up OpenStreetMap
+road data. The Speed section reports coverage: the share of the route with
+posted limits and the number of traffic lights and stop signs. Road type
+playback uses posted limits where known and your road-type speeds elsewhere.
+Playback brakes to a full stop at stop signs that apply to your road. About
+40% of traffic lights are green; reds last 5-40 seconds. Coverage varies by
+area. Lookups send the route's simplified coordinates to the public Overpass
+API (overpass-api.de); turn off "Use OpenStreetMap speed limits and stops"
+to prevent that. Map data (c) OpenStreetMap contributors, ODbL.
 
 RECORDING A REAL ROUTE
 Stop simulating first. Before driving, open Routes > Record a real route

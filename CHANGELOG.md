@@ -1,5 +1,10 @@
 # RimoSpoof update log
 
+## 1.5.0
+
+- Added optional OpenStreetMap speed limits, road classes, stop signs and simulated traffic lights for driving routes, drawn paths and GPX imports.
+- Scheduled drives save road data. Trip estimates include expected waits, and older schedules still load.
+
 ## 1.4.0
 
 - Set separate speeds for residential streets, main roads, and highways on driving routes. Playback changes speed gradually.
