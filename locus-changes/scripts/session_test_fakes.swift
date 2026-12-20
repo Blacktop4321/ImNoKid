@@ -13,13 +13,11 @@ struct CLLocationCoordinate2D: Equatable {
     var latitude: Double
     var longitude: Double
 }
-#if os(Linux)
 struct CGVector {
     static let zero = CGVector(dx: 0, dy: 0)
     var dx: Double
     var dy: Double
 }
-#endif
 enum MKDirectionsTransportType { case walking, cycling, automobile }
 enum UIBackgroundTaskIdentifier { case invalid, active }
 struct UIApplication {
@@ -38,7 +36,7 @@ final class RouteRecorder {
     var isRecording = false
     func start() { isRecording = true }
 }
-final class PairingStore {
+@MainActor final class PairingStore {
     var hasPairingFile = true
     let pairingPath = "test"
 }
