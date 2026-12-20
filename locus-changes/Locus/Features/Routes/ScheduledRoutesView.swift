@@ -60,7 +60,7 @@ private struct ScheduledRouteRow: View {
                 Button("Start now", systemImage: "play.fill") {
                     session.startScheduledRoute(route.id, pairing: pairing)
                 }
-                .disabled(session.routePlaybackActive || session.joystickActive || session.isBusy)
+                .disabled(session.routePlaybackActive || session.joystickActive || session.isBusy || session.clearPending)
                 Spacer()
                 Button("Cancel", role: .destructive) { session.cancelScheduledRoute(route.id) }
             }

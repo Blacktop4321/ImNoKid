@@ -1,5 +1,14 @@
 # RimoSpoof update log
 
+## 1.8.0 (build 15)
+
+- Keep Retry clear visible after a failed Stop, including after relaunch. Check fresh iOS readings separately from the engine acknowledgement.
+- Pause interrupted routes at the last confirmed position and wait for explicit resume after reconnecting.
+- Retain final stops and verify writes before clearing drafts. Checkpoint changed recordings every five seconds.
+- Separate GPX segments and routes, retain timestamps and heights, and preserve speed changes in long drives.
+- Show elevation profiles, add four Siri actions and offer a Live Activity with status and progress.
+- Detect private or fallback Python installations and signed helpers. Add an offline Windows launcher check.
+
 ## 1.7.0 (build 14)
 
 - Record up to 40,000 fixes with measured stops, a live trace and automatic recovery from local snapshots.

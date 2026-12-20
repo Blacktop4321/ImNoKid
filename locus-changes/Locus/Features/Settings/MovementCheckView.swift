@@ -12,21 +12,39 @@ struct MovementCheckView: View {
         return String(format: "%.1f mph", MovementSpeed.mph(forMetersPerSecond: location.speed))
     }
 
-    private var playbackState: String {
-        if session.routePlaybackActive { return session.routePaused ? "Route paused" : "Route running" }
-        if session.joystickActive { return "Joystick active" }
-        return session.isSpoofing ? "Holding a location" : "Stopped"
+    @EnvironmentObject private var pairing: PairingStore
+
+    private var clearCheck: String {
+        guard let cleared = session.lastClearedAt, let fix = probe.location,
+              fix.timestamp > cleared, fix.horizontalAccuracy >= 0,
+              abs(fix.timestamp.timeIntervalSinceNow) < 15 else { return "Waiting for a fresh fix" }
+        guard let source = fix.sourceInformation else { return "Source unavailable" }
+        return source.isSimulatedBySoftware ? "Still marked simulated" : "Fresh fix, no simulation flag"
     }
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Playback", value: playbackState)
+                LabeledContent("Playback", value: session.activityPhase.rawValue)
+                if case .clearFailed(let reason) = session.status {
+                    Text(reason).foregroundStyle(.orange)
+                    Button("Retry clear") { session.stop(pairing: pairing) }
+                } else if session.status == .idle, session.lastClearedAt != nil {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        LabeledContent("After clear", value: clearCheck)
+                    }
+                }
                 LabeledContent("Selected speed", value: String(format: "%.1f mph", session.speedMPH))
                 LabeledContent("Location engine", value: session.injectionMode.title)
                 if session.injectionMode == .nativeSpeed {
-                    LabeledContent("Speed sent to helper", value: String(format: "%.1f mph",
-                        MovementSpeed.mph(forMetersPerSecond: session.lastSentSpeed)))
+                    if let sent = session.lastSentAt {
+                        LabeledContent("Last acknowledged", value: sent.formatted(date: .omitted, time: .standard))
+                        LabeledContent("Speed sent to helper", value: String(format: "%.1f mph",
+                            MovementSpeed.mph(forMetersPerSecond: session.lastSentSpeed)))
+                        if let altitude = session.lastAltitude {
+                            LabeledContent("Route altitude", value: String(format: "%.0f m", altitude))
+                        }
+                    }
                     LabeledContent("Core Motion simulation", value: "Not provided")
                 }
             } header: {
@@ -36,7 +54,14 @@ struct MovementCheckView: View {
             }
 
             Section {
-                LabeledContent("iOS reported speed", value: reportedSpeed)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    if let location = probe.location, abs(context.date.timeIntervalSince(location.timestamp)) > 15 {
+                        LabeledContent("iOS reported speed", value: "Stale · " + reportedSpeed)
+                            .foregroundStyle(.orange)
+                    } else {
+                        LabeledContent("iOS reported speed", value: reportedSpeed)
+                    }
+                }
                 if let location = probe.location, location.speedAccuracy >= 0 {
                     LabeledContent("Speed accuracy", value: String(format: "±%.1f mph",
                         MovementSpeed.mph(forMetersPerSecond: location.speedAccuracy)))
@@ -46,6 +71,9 @@ struct MovementCheckView: View {
                 }
                 if let location = probe.location {
                     LabeledContent("Location updated", value: location.timestamp.formatted(date: .omitted, time: .standard))
+                    if location.verticalAccuracy >= 0 {
+                        LabeledContent("iOS altitude", value: String(format: "%.0f ± %.0f m", location.altitude, location.verticalAccuracy))
+                    }
                     if location.horizontalAccuracy >= 0 {
                         LabeledContent("Location accuracy", value: String(format: "±%.0f m", location.horizontalAccuracy))
                     }

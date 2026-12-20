@@ -7,6 +7,7 @@ struct RoutePlannerSheet: View {
     @Binding var isRouting: Bool
     var path: [CLLocationCoordinate2D]
     var hints: RouteSpeedHints
+    var isFlight: Bool
     var osmStatus: String?
     var onLoadRecording: (RecordedRoute) -> Void
     var imported: RecordedRoute?
@@ -31,18 +32,14 @@ struct RoutePlannerSheet: View {
     @State private var scheduledAt = Date().addingTimeInterval(900)
     @State private var scheduleSaved = false
 
-    private var distance: Double {
-        RouteTiming.segmentLengths(path.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) }).reduce(0, +)
-    }
-
-    private var duration: TimeInterval {
-        session.estimatedSeconds(for: path, hints: hints)
-    }
-
     private var flying: Bool { session.travelMode == .fly }
 
-    private var flightSummary: String? {
-        guard let mph = hints.recordedMPH?.max(), let height = hints.altitudes?.max() else { return nil }
+    private var hasSpeedProfile: Bool {
+        hints.recordedMPH != nil || hints.roadClasses != nil || hints.speedLimitMPH != nil
+    }
+
+    private func flightSummary(distance: Double, duration: TimeInterval) -> String? {
+        guard isFlight, let mph = hints.recordedMPH?.max(), let height = hints.altitudes?.max() else { return nil }
         let feet = Int((height / 0.3048).rounded())
         return "Flight · \(RouteTiming.distanceText(distance)) · \(RouteTiming.durationText(duration)) · cruise \(Int(mph.rounded())) mph at \(feet) ft"
     }
@@ -53,7 +50,7 @@ struct RoutePlannerSheet: View {
             Toggle("Realistic GPS jitter", isOn: $session.realisticGPS)
             Text("Adds a few meters of drifting GPS error and varying accuracy, like a real phone.")
                 .font(.footnote).foregroundStyle(.secondary)
-            if flying && session.injectionMode == .coordinates {
+            if isFlight && session.injectionMode == .coordinates {
                 Text("Coordinates mode sends position only. Use Native Speed for flight speed and altitude.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -62,16 +59,16 @@ struct RoutePlannerSheet: View {
                 if let osmStatus {
                     Text(osmStatus).font(.footnote).foregroundStyle(.secondary)
                 }
-                Text("Sends this route's area to the public Overpass API. Map data © OpenStreetMap contributors.")
+                Text("When enabled, driving routes send simplified coordinates, including both endpoints, to the public Overpass API. Recordings and timed GPX routes skip this lookup. Map data © OpenStreetMap contributors.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            if hints != .none {
+            if hasSpeedProfile {
                 Picker("Speed source", selection: Binding(
                     get: { hints.availableSource(session.routeSpeedSource) },
                     set: { session.routeSpeedSource = $0 }
                 )) {
                     ForEach(RouteSpeedSource.allCases.filter { hints.availableSource($0) == $0 }) { option in
-                        Text(option == .recorded && hints.altitudes != nil ? "Flight" : option.title).tag(option)
+                        Text(option == .recorded && isFlight ? "Flight" : option.title).tag(option)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -88,7 +85,7 @@ struct RoutePlannerSheet: View {
                 Text("Uses posted speed limits from OpenStreetMap where known, otherwise these road-type speeds.")
                     .font(.footnote).foregroundStyle(.secondary)
             case .recorded:
-                Text(hints.altitudes != nil ? "Uses the planned flight speed from takeoff through landing." : "Plays back the speed you drove when you recorded it.")
+                Text(isFlight ? "Uses the planned flight speed from takeoff through landing." : "Uses the speeds from your recording or timed GPX track.")
                     .font(.footnote).foregroundStyle(.secondary)
             case .target:
                 if let pace = selectedRoadRoute?.estimatedSpeedMPH {
@@ -116,18 +113,27 @@ struct RoutePlannerSheet: View {
     }
 
     var body: some View {
+        let geometry = RouteGeometry(path.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) })
+        let distance = geometry.cumulative.last ?? 0
+        let duration = session.estimatedSeconds(for: path, hints: hints)
         NavigationStack {
             List {
                 speedSection
 
                 Section("Route estimate") {
-                    if let flightSummary {
-                        Text(flightSummary)
+                    if let summary = flightSummary(distance: distance, duration: duration) {
+                        Text(summary)
                     } else if path.count >= 2, distance > 0 {
                         LabeledContent("Distance", value: RouteTiming.distanceText(distance))
                         LabeledContent("Travel time", value: RouteTiming.durationText(duration))
                         LabeledContent("Arrive if started now") {
                             Text(Date().addingTimeInterval(duration), style: .time)
+                        }
+                        if let heights = hints.altitudes, !isFlight {
+                            ElevationProfile(distances: geometry.cumulative, heights: heights)
+                        }
+                        if !isFlight && hasSpeedProfile {
+                            SpeedLegend()
                         }
                     } else {
                         Text("Build, draw, or import a route to see its travel time.")
@@ -213,7 +219,11 @@ struct RoutePlannerSheet: View {
                     Button(action: onPlay) {
                         Label("Follow route", systemImage: "play.fill")
                     }
-                    .disabled(path.count < 2 || distance == 0 || isRouting || session.routePlaybackActive || session.isBusy)
+                    .disabled(path.count < 2 || distance == 0 || isRouting || session.routePlaybackActive || session.isBusy || session.clearPending)
+                    if session.clearPending {
+                        Text("Clear the previous simulation before starting a route. Use Retry clear on the map if needed.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     Button(action: onImportGPX) {
                         Label("Import GPX", systemImage: "square.and.arrow.down")
                     }
@@ -273,9 +283,29 @@ private struct RecordingSection: View {
     var imported: RecordedRoute?
     var onLoad: (RecordedRoute) -> Void
     @EnvironmentObject private var session: SpoofSession
+    @State private var confirmDiscard = false
+
+    private func discardButton(draft: Bool) -> some View {
+        Button(draft ? "Discard draft" : "Discard", role: .destructive) { confirmDiscard = true }
+            .confirmationDialog("Discard this recording?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button("Discard recording", role: .destructive) {
+                    if draft {
+                        recorder.discardDraft()
+                    } else {
+                        recorder.stop(save: false, name: "")
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This permanently removes the unsaved recording.")
+            }
+    }
 
     var body: some View {
         Section("Record a real route") {
+            if let error = recorder.lastError {
+                Text(error).font(.footnote).foregroundStyle(.red)
+            }
             if let imported, !recorder.savedRoutes.contains(where: { $0.id == imported.id }) {
                 Button("Save to recordings") { recorder.save(imported) }
             }
@@ -289,16 +319,23 @@ private struct RecordingSection: View {
                 }
                 TextField("Recording name", text: $recorder.draftName)
                 Button("Stop and save") { recorder.stop(save: true, name: recorder.draftName) }
-                Button("Discard", role: .destructive) { recorder.stop(save: false, name: "") }
+                discardButton(draft: false)
             } else {
-                Button("Start recording") { session.startRecording() }
-                    .disabled(session.simulated != nil)
-                if session.simulated != nil {
-                    Text("Stop simulating first. Recording uses this phone's real GPS.")
+                if recorder.hasPendingDraft {
+                    Text("An unsaved draft is waiting. Retry the save or discard the draft before recording again.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("Retry save") { recorder.retrySave() }
+                    discardButton(draft: true)
+                } else {
+                    Button("Start recording") { session.startRecording() }
+                        .disabled(session.simulated != nil || session.isBusy || session.clearPending)
+                    if session.simulated != nil || session.clearPending {
+                        Text("Clear the simulated location first. Recording uses this phone's real GPS.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Text("Allow location Always and keep RimoSpoof running while you drive.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Text("Allow location Always and keep RimoSpoof running while you drive.")
-                    .font(.footnote).foregroundStyle(.secondary)
                 ForEach(recorder.savedRoutes) { route in
                     HStack {
                         VStack(alignment: .leading) {
@@ -316,9 +353,6 @@ private struct RecordingSection: View {
                     let ids = offsets.map { recorder.savedRoutes[$0].id }
                     ids.forEach { recorder.delete($0) }
                 }
-            }
-            if let error = recorder.lastError {
-                Text(error).font(.footnote).foregroundStyle(.red)
             }
         }
     }

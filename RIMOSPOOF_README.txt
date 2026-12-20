@@ -1,4 +1,13 @@
-RIMOSPOOF 1.7.0
+RIMOSPOOF 1.8.0
+
+NEW IN THIS VERSION
+If Stop fails, reconnect and choose Retry clear. Check for a fresh location
+in Movement check before relying on location sharing. An interrupted route
+retains progress while the app remains open. Reconnect, then choose Resume.
+Use the full app with its widget to enable Live Activity in Settings. If your
+signer cannot install extensions, use the no-widget app instead. Both support
+Siri actions for pause, resume, stop and status. Try saying "Pause the route
+in RimoSpoof" or "Check simulation status in RimoSpoof".
 
 FLIGHTS
 Choose Fly, set airport pins at least 20 km apart and tap Build flight.
@@ -10,7 +19,7 @@ Enable Realistic GPS jitter under Speed for drifting position error during
 routes and joystick movement. The new helper also varies horizontal accuracy.
 
 INSTALL / UPDATE
-Sign RimoSpoof-1.7.0-unsigned.ipa with your usual sideloading tool and install it.
+Sign RimoSpoof-1.8.0-unsigned.ipa with your usual sideloading tool and install it.
 Use the same Apple account and bundle identifier as the previous Locus install
 to install as an update. Do not delete the old app first if you want to keep its
 pairing file, favorites, and recents. The app now appears as RimoSpoof.
@@ -54,7 +63,7 @@ override them. The app saves up to 20 drives locally and automatically saves
 at 40,000 points. Recorded pauses replay for up to five minutes each.
 Reopen the app after an interruption to recover the latest valid snapshot.
 Timed GPX imports offer Save to recordings. Exports include timestamps
-for recordings and flights, plus flight elevations. Swipe a saved recording to delete it.
+and available elevations for recordings and flights. Swipe a saved recording to delete it.
 
 ROUTE TIME
 Open Routes, build a road route, draw a path, or import GPX. The Route estimate
@@ -72,7 +81,7 @@ If the app is inactive or another route/joystick is active, the schedule waits
 for Start now. Schedules survive reopening and can be cancelled in Routes or
 Settings > Scheduled routes. Allow notifications for reminders when closed.
 Save up to 10 schedules. Long paths simplify to 10,000 points unless
-preserving every stop requires more points.
+stops, speeds or elevations require more points.
 
 AUTO-STOP AND BIKE ROUTES
 Choose a duration in Settings > Auto-stop before starting. The countdown
@@ -109,10 +118,9 @@ IPAs. Keep the USB cable attached and the launcher window open. Stop spoofing
 in RimoSpoof before closing the launcher. For native scheduled routes, leave
 the Windows helper running before the scheduled start.
 
-The user's report that the helper closed when tapped has not been diagnosed
-from a crash log. It does not establish whether a Windows-launched session
-will work. Windows launch, native speed forwarding, and Life360 compatibility
-remain unverified on the user's phone. Core Motion spoofing is not implemented.
+The launcher can check Python and dependencies offline. In its folder run
+Start-Native-Speed.cmd -CheckOnly. This does not connect to a phone.
+The app does not simulate Core Motion or guarantee Life360 Drive recognition.
 
 LICENSES
 RimoSpoof is based on ChrisMack32/Locus (MIT). The helper is based on

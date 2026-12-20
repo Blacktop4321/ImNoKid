@@ -1,12 +1,20 @@
-# RimoSpoof 1.7.0
+# RimoSpoof 1.8.0
+
+## Stop and reconnect
+
+Use **Stop** to clear a simulated location. **End route** holds the last position. A failed clear stays visible across relaunch and blocks new simulations until **Retry clear** succeeds. Reconnect the original engine, retry, then check for a fresh location in **Settings → Movement check**. This screen flags readings older than 15 seconds. An engine acknowledgement alone cannot establish the phone's actual location.
+
+If a running route loses its connection, it pauses at the last acknowledged position. Reconnect the helper or tunnel and tap **Reconnect** or wait for the health check. Tap **Resume** once ready. This retains progress and parked waits while the app process remains alive.
+
+## Siri and Live Activities
+
+Sign the full IPA with its widget to enable **Settings → Live Activity**. The Lock Screen shows status and progress without route names or coordinates. Status goes stale after one minute without updates. If the signer cannot install extensions, use the **no-widget** IPA. Sign and install only one main app variant. Siri actions open the app and are available in both variants. Try “Pause the route in RimoSpoof”, “Resume the route in RimoSpoof”, “Check simulation status in RimoSpoof” or “Stop simulation in RimoSpoof”.
 
 ## Recording and GPX
 
-Stop simulating before you start recording. The map shows your drive in purple. After you resume moving, pauses of at least two seconds appear in the stop count. Each pause replays for up to five minutes, even with Target speed selected.
+Stop simulating before you start recording. Pauses of two seconds or longer replay for up to five minutes each, including a final stop when you save while parked. RimoSpoof checkpoints changed data every five seconds and on leaving the foreground. A failed save keeps the draft for retry or explicit discard. The local library keeps the 20 most recent recordings. Recording saves automatically at 40,000 accepted points. Long recordings and schedules target 10,000 points, retaining speed changes, stop anchors and elevation features even if the target is exceeded.
 
-Recording saves a local snapshot every 30 seconds and when the app leaves the foreground. Reopen the app after an interruption to find a valid snapshot under **Recovered drive**. Saving or discarding clears the snapshot. Recording saves automatically at 40,000 accepted points. Long recordings and schedules simplify to 10,000 points, keeping stop anchors even if those alone exceed the limit.
-
-Import a GPX track or route with increasing timestamps on at least 90% of points to replay its pace. Choose **Save to recordings** to keep it. Other imports use 10 m sampling. Recording and flight exports start at export time and include timestamps. Flights also include elevation in meters.
+GPX imports keep separate track segments and routes apart. Choose one segment when prompted. At least 90% of its points need increasing timestamps for recorded pace. Direct re-export keeps original sample times and heights. Saved drives use their retained points, timestamps, elevation readings and stop durations. The elevation profile fills gaps for playback. Native Speed v2 can send altitude to the phone.
 
 On the map, green means under 30 mph, blue 30 to under 45, orange 45 to under 60 and red 60 or more. Flights and routes with over 300 color runs use one line color. Markers show traffic lights, stop signs and recorded pauses.
 
@@ -32,10 +40,16 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 
 ## Native Speed setup
 
-This branch builds two unsigned iPhone IPAs: RimoSpoof 1.7.0 and Locus Speed Helper. The experimental engine sends complete CLLocation readings with speed and course through a separately running XCTest helper. Windows starts that helper; no local Mac or jailbreak is required. The default Coordinates engine retains the original latitude/longitude simulation.
+This branch builds RimoSpoof 1.8.0 in two unsigned variants and a separate unsigned Locus Speed Helper. The experimental engine sends complete CLLocation readings with speed and course through a separately running XCTest helper. Windows starts that helper; no local Mac or jailbreak is required. The default Coordinates engine retains the original latitude/longitude simulation.
 
 Use the two IPAs with `native-speed-helper/windows/Start-Native-Speed.cmd`; see [the setup steps](native-speed-helper/README.txt). Stop an existing spoof before switching engines. Native route and joystick movement send speed and course; holding a location and reaching the route endpoint send zero speed. Movement check distinguishes requested helper speed from actual iOS readings. The VPN check now recognizes LocalDevVPN's 10.7.1.1 interface separately from its 10.7.0.1 device endpoint.
 
-For the original Locus 1.0.5 test kit, both native ARM64 builds, playback/payload/course/tunnel checks, and Windows launcher syntax passed in [run 37727953794](https://github.com/Blacktop4321/ImNoKid/actions/runs/37727953794). Downloaded IPAs passed archive, bundle, required-code, and license checks. Actual Windows launch, phone runtime behavior, speed-field forwarding, and Life360's car icon remain unverified. Core Motion simulation is not implemented.
+Use a test phone where no one relies on the simulated location. Core Motion simulation is not implemented. Third-party Drive recognition and behavior after unplugging, rebooting or locking the phone need independent on-device testing.
+
+## Build and test
+
+The GitHub Actions workflow applies `locus-changes` to the pinned Locus release. For a local build on macOS, copy the contents of that directory over the upstream checkout and run `bash scripts/build_ipa.sh` with Xcode and XcodeGen. The helper build uses `bash native-speed-helper/build_helper.sh PATH_TO_WDA OUTPUT_DIRECTORY` with a clean checkout of the pinned WebDriverAgent revision.
+
+Run `bash locus-changes/scripts/check_all.sh` with Swift on Linux or macOS. It exercises real session logic with test transports. Run `python3 -B -m unittest discover -s native-speed-helper/tests` using Python 3.12+ and PowerShell Core on a POSIX host to include the interpreter selection tests. On Windows use `Start-Native-Speed.cmd -CheckOnly` for a local environment check without connecting to a phone.
 
 Sources: Locus `83c8fb324983728e8f44759cfd834dc637ee38b5` (MIT) and Appium/WebDriverAgent `2e98ac0ad4dbc99ab7c8bb01b7216fde252afb54` (BSD). The helper exposes location-only routes on 127.0.0.1 and disables screenshot streaming.

@@ -3,6 +3,12 @@ import SwiftUI
 struct UpdateLogView: View {
     var body: some View {
         List {
+            Section("1.8.0") {
+                item("Connection recovery", "Retry an unconfirmed clear. Reconnect and resume an interrupted route from the last confirmed point.", "arrow.clockwise")
+                item("Recordings", "Keep your final parked stop and speed changes. Retry a failed save without losing the draft.", "record.circle")
+                item("GPX and elevation", "Choose a continuous segment and preview elevation from recordings and GPX.", "mountain.2")
+                item("Siri and Live Activities", "Use Shortcuts for pause, resume, status and Stop. Show progress on the Lock Screen when the widget is installed.", "waveform")
+            }
             Section("1.7.0") {
                 item("Drive recording", "Replay real stops, see your route as you drive and recover unfinished recordings. Record up to 40,000 points.", "record.circle")
                 item("GPX timing", "Save timed imports as recordings and export speeds as timestamps with flight elevations.", "clock")

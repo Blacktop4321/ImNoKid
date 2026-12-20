@@ -1,9 +1,18 @@
 import SwiftUI
 
+/// App Intents can be invoked before the main window appears. They must use
+/// the same session and pairing as the UI, including pending clear attempts.
+@MainActor
+enum LocusRuntime {
+    static let session = SpoofSession()
+    static let pairing = PairingStore()
+}
+
 @main
 struct LocusApp: App {
-    @StateObject private var session = SpoofSession()
-    @StateObject private var pairing = PairingStore()
+    @StateObject private var session = LocusRuntime.session
+    @StateObject private var pairing = LocusRuntime.pairing
+    @AppStorage("locus.liveActivityEnabled") private var liveActivityEnabled = false
     @AppStorage(SetupGate.defaultsKey) private var setupComplete = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -31,6 +40,7 @@ struct LocusApp: App {
                 handleIncoming(url)
             }
             .onAppear {
+                SessionActivityController.shared.configure(enabled: liveActivityEnabled)
                 session.setSchedulerForeground(scenePhase == .active, pairing: pairing)
                 if !setupComplete, pairing.hasPairingFile, !SetupGate.isInProgress {
                     SetupGate.markComplete()
@@ -39,6 +49,10 @@ struct LocusApp: App {
             }
             .onChange(of: scenePhase) { _, phase in
                 session.setSchedulerForeground(phase == .active, pairing: pairing)
+                if phase == .active { SessionActivityController.shared.refresh(force: true) }
+            }
+            .onChange(of: liveActivityEnabled) { _, enabled in
+                SessionActivityController.shared.configure(enabled: enabled)
             }
         }
     }

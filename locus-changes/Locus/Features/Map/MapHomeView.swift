@@ -14,6 +14,11 @@ struct MapHomeView: View {
     @State private var routeCoords: [CLLocationCoordinate2D] = []
     @State private var loadedFlight: RouteSpeedHints?
     @State private var importedID: UUID?
+    @State private var importedTrack: GPXTrack?
+    @State private var importChoices: [GPXTrack] = []
+    @State private var importName = ""
+    @State private var showSegments = false
+    @State private var importError: String?
     @State private var liveDrive: [CLLocationCoordinate2D] = []
     @State private var loadedRecording: RecordedRoute?
     @State private var osmProfile: OSMRouteProfile?
@@ -209,6 +214,7 @@ struct MapHomeView: View {
                 isRouting: $isRouting,
                 path: routeCoords.isEmpty ? drawnPath : routeCoords,
                 hints: currentHints,
+                isFlight: loadedFlight != nil,
                 osmStatus: osmStatus,
                 onLoadRecording: loadRecording,
                 imported: loadedRecording?.id == importedID ? loadedRecording : nil,
@@ -242,8 +248,36 @@ struct MapHomeView: View {
             .fileImporter(isPresented: $showGPXImporter, allowedContentTypes: [.xml, .data], allowsMultipleSelection: false) { result in
                 if case .success(let urls) = result, let url = urls.first {
                     importGPX(url)
+                } else if case .failure(let error) = result {
+                    importError = error.localizedDescription
                 }
             }
+            .sheet(isPresented: $showSegments, onDismiss: { importChoices = [] }) {
+                NavigationStack {
+                    List {
+                        Section {
+                            ForEach(importChoices) { track in
+                                Button(track.title) {
+                                    selectGPX(track)
+                                    showSegments = false
+                                }
+                            }
+                        } footer: {
+                            Text("Choose one continuous section. RimoSpoof never drives across gaps between segments.")
+                        }
+                    }
+                    .navigationTitle("Choose a GPX segment")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { showSegments = false }
+                        }
+                    }
+                }
+            }
+            .alert("GPX import", isPresented: Binding(
+                get: { importError != nil }, set: { if !$0 { importError = nil } }
+            )) { Button("OK", role: .cancel) {} } message: { Text(importError ?? "") }
         }
     }
 
@@ -270,10 +304,13 @@ struct MapHomeView: View {
         let count = routeCoords.count - 1
         if let loadedFlight { return loadedFlight }
         if let loadedRecording, selectedRoadRoute == nil {
-            return RouteSpeedHints(recordedMPH: loadedRecording.segmentMPH, stops: loadedRecording.stops).validated(segmentCount: count)
+            return RouteSpeedHints(recordedMPH: loadedRecording.segmentMPH, stops: loadedRecording.stops,
+                                   altitudes: loadedRecording.altitudes).validated(segmentCount: count)
         }
-        return OSMRouteMatcher.merge(profile: osmProfile, mapKitClasses: selectedRoadRoute?.roadClasses,
-                                     segmentCount: count).validated(segmentCount: count)
+        var hints = OSMRouteMatcher.merge(profile: osmProfile, mapKitClasses: selectedRoadRoute?.roadClasses,
+                                          segmentCount: count)
+        hints.altitudes = importedTrack?.altitudes
+        return hints.validated(segmentCount: count)
     }
 
     private func clearRoadData() {
@@ -325,6 +362,8 @@ struct MapHomeView: View {
         useEstimatedPace = false
         routeCoords = route.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
         loadedFlight = nil
+        importedTrack = nil
+        importedID = nil
         loadedRecording = route
         session.routeSpeedSource = .recorded
         frameRoute(routeCoords)
@@ -368,7 +407,7 @@ struct MapHomeView: View {
             }
         }
         let single = [LineRun(id: 0, coordinates: path, color: LocusTheme.accent)]
-        guard hints.altitudes == nil,
+        guard !(session.routePlaybackActive ? session.travelMode == .fly : loadedFlight != nil),
               hints.recordedMPH != nil || hints.speedLimitMPH != nil || hints.roadClasses != nil else {
             return (single, markers)
         }
@@ -583,7 +622,7 @@ struct MapHomeView: View {
     private func goToCurrentLocation() {
         let meters: CLLocationDistance = 900
         withAnimation(.easeInOut(duration: 0.35)) {
-            if session.isSpoofing, let sim = session.simulated {
+            if session.needsStop, let sim = session.simulated {
                 position = .region(MKCoordinateRegion(
                     center: sim,
                     latitudinalMeters: meters,
@@ -662,6 +701,8 @@ struct MapHomeView: View {
         }
         clearRoadOptions()
         loadedFlight = nil
+        importedTrack = nil
+        importedID = nil
         loadedRecording = nil
         routeStart = start
         routeCoords.removeAll()
@@ -707,6 +748,8 @@ struct MapHomeView: View {
 
     private func selectRoadRoute(_ route: RoadRoute) {
         loadedFlight = nil
+        importedTrack = nil
+        importedID = nil
         loadedRecording = nil
         selectedRoadRouteID = route.id
         routeCoords = route.coordinates
@@ -734,6 +777,8 @@ struct MapHomeView: View {
         routeWaypoints.removeAll()
         useEstimatedPace = false
         loadedFlight = nil
+        importedTrack = nil
+        importedID = nil
         loadedRecording = nil
         routeCoords = RouteBuilder.sample(coordinates: drawnPath, every: 10)
         drawnPath.removeAll()
@@ -752,29 +797,46 @@ struct MapHomeView: View {
     }
 
     private func importGPX(_ url: URL) {
+        guard !session.routePlaybackActive else {
+            session.lastError = "End the current route before importing another one."
+            return
+        }
         do {
-            let samples = try GPXCodec.parse(url)
-            if let timed = GPXCodec.recording(samples, name: url.deletingPathExtension().lastPathComponent) {
-                importedID = timed.id
-                loadRecording(timed)
-                showRouteSheet = true
-                return
-            }
-            let coords = samples.map { CLLocationCoordinate2D(latitude: $0.point.latitude, longitude: $0.point.longitude) }
-            clearRoadOptions()
-            routeWaypoints.removeAll()
-            useEstimatedPace = false
-            loadedFlight = nil
-            loadedRecording = nil
-            routeCoords = RouteBuilder.sample(coordinates: coords, every: 10)
-            refreshRoadData()
-            if let first = coords.first {
-                session.pin = first
-                position = .region(MKCoordinateRegion(center: first, latitudinalMeters: 2000, longitudinalMeters: 2000))
+            let tracks = try GPXCodec.decodeSegments(url)
+            importName = url.deletingPathExtension().lastPathComponent
+            showRouteSheet = true
+            if tracks.count == 1 {
+                selectGPX(tracks[0])
+            } else {
+                importChoices = tracks
+                showSegments = true
             }
         } catch {
-            session.lastError = error.localizedDescription
+            if showRouteSheet { importError = error.localizedDescription }
+            else { session.lastError = error.localizedDescription }
         }
+    }
+
+    private func selectGPX(_ track: GPXTrack) {
+        let name = importChoices.isEmpty ? importName : importName + " · " + track.title
+        if let timed = GPXCodec.recording(track.samples, name: name) {
+            loadRecording(timed)
+            importedID = timed.id
+            importedTrack = track
+            return
+        }
+        clearRoadOptions()
+        routeWaypoints.removeAll()
+        useEstimatedPace = false
+        loadedFlight = nil
+        importedID = nil
+        loadedRecording = nil
+        importedTrack = track
+        // Resampling would detach elevation values from their original coordinates.
+        routeCoords = track.samples.map { CLLocationCoordinate2D(latitude: $0.point.latitude, longitude: $0.point.longitude) }
+        session.pin = routeCoords.first
+        frameRoute(routeCoords)
+        refreshRoadData()
     }
 
     private func exportGPX() {
@@ -784,8 +846,15 @@ struct MapHomeView: View {
             return
         }
         let points = path.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) }
-        let gpx = GPXCodec.export(points, name: loadedRecording?.name ?? "RimoSpoof Route",
-                                  hints: routeCoords.isEmpty ? .none : currentHints)
+        let gpx: String
+        if let importedTrack {
+            gpx = GPXCodec.export(importedTrack.samples, name: loadedRecording?.name ?? importName)
+        } else {
+            gpx = GPXCodec.export(points, name: loadedRecording?.name ?? "RimoSpoof Route",
+                                  hints: routeCoords.isEmpty ? .none : currentHints,
+                                  start: loadedRecording?.recordedAt ?? Date(),
+                                  timestamps: loadedRecording?.timestamps, elevations: loadedRecording?.elevations)
+        }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("RimoSpoof-Route.gpx")
         do {
             try gpx.data(using: .utf8)?.write(to: url)

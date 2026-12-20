@@ -6,6 +6,8 @@ struct SettingsView: View {
     @EnvironmentObject private var session: SpoofSession
     @Environment(\.dismiss) private var dismiss
 
+    @AppStorage("locus.liveActivityEnabled") private var liveActivityEnabled = false
+    @ObservedObject private var activity = SessionActivityController.shared
     @State private var showImporter = false
     @State private var showPairOnDevice = false
     @State private var showNameEasterEgg = false
@@ -106,7 +108,7 @@ struct SettingsView: View {
                             Text(mode.title).tag(mode)
                         }
                     }
-                    .disabled(session.simulated != nil || session.isBusy || session.routePlaybackActive || session.joystickActive)
+                    .disabled(session.needsStop || session.isBusy || session.routePlaybackActive || session.joystickActive)
                     if session.injectionMode == .nativeSpeed {
                         LabeledContent("Helper", value: helperStatus)
                         Button("Check native speed helper") {
@@ -114,7 +116,7 @@ struct SettingsView: View {
                             Task {
                                 let result = await Task.detached { NativeSpeedEngine.check() }.value
                                 switch result {
-                                case .success: helperStatus = "Ready"
+                                case .success: helperStatus = NativeSpeedEngine.supportsAltitude ? "Ready · v2" : "Ready · v1"
                                 case .failure(let error): helperStatus = error.localizedDescription
                                 }
                                 checkingHelper = false
@@ -142,7 +144,7 @@ struct SettingsView: View {
                         Text("1 hour").tag(60)
                         Text("2 hours").tag(120)
                     }
-                    .disabled(session.simulated != nil || session.isBusy || session.routePlaybackActive || session.joystickActive)
+                    .disabled(session.needsStop || session.isBusy || session.routePlaybackActive || session.joystickActive)
                     if let deadline = session.autoStopDeadline {
                         LabeledContent("Auto-stop") {
                             Text(deadline, style: .timer).monospacedDigit()
@@ -154,6 +156,21 @@ struct SettingsView: View {
                     Text("Set this before starting. If iOS suspends the app past the deadline, RimoSpoof attempts to clear the simulated location when it can run again. Clearing needs a working connection.")
                 }
 
+                Section("Siri and Lock Screen") {
+                    Toggle("Live Activity", isOn: $liveActivityEnabled)
+                        .disabled(!SessionActivityController.widgetAvailable)
+                    if !SessionActivityController.widgetAvailable {
+                        Text("This installation has no Live Activity extension. Sign the full IPA with its widget to enable it.")
+                    } else if liveActivityEnabled, let message = activity.errorMessage {
+                        Text(message).foregroundStyle(.secondary)
+                    } else {
+                        Text("Show status and route progress on the Lock Screen without sharing route names or coordinates.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Text("In Shortcuts, search for RimoSpoof to pause, resume, stop or check status. Try saying “Pause the route in RimoSpoof.”")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+
                 Section("Routes") {
                     NavigationLink {
                         ScheduledRoutesView()
@@ -163,7 +180,7 @@ struct SettingsView: View {
                 }
 
                 Section("Privacy") {
-                    Text("Favorites, recents, and scheduled routes are stored on this iPhone. Map search and directions use Apple Maps services.")
+                    Text("Favorites, recents, and scheduled routes are stored on this iPhone. Map search and directions use Apple Maps. When OpenStreetMap lookups are on, eligible driving routes send simplified coordinates and endpoints to the public Overpass service.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

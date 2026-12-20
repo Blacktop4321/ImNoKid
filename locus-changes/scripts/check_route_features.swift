@@ -168,7 +168,10 @@ struct RouteFeatureChecks {
         var limits = Array<Double?>(repeating: nil, count: 100)
         limits[2] = 40
         limits[20] = 25
-        let hints = RouteSpeedHints(recordedMPH: speeds, speedLimitMPH: limits, stops: [stop])
+        let alternating = RouteThinning.thin(points: points, hints: RouteSpeedHints(recordedMPH: speeds), maxPoints: 5)
+        precondition(alternating.points == points && alternating.hints.recordedMPH == speeds)
+        // With a uniform pace, geometry can still shrink to just endpoints and stop anchors.
+        let hints = RouteSpeedHints(recordedMPH: Array(repeating: 15, count: 100), speedLimitMPH: limits, stops: [stop])
         let thin = RouteThinning.thin(points: points, hints: hints, maxPoints: 5)
         precondition(thin.points.count <= 5 && thin.points.first == points.first && thin.points.last == points.last)
         precondition(thin.points.contains(points[50]))
@@ -183,6 +186,15 @@ struct RouteFeatureChecks {
         let longDrive = RouteRecording.build(name: "Long", recordedAt: Date(), points: long,
                                              speeds: longSpeeds, stops: [])!
         precondition(longDrive.points.count <= 10_000 && longDrive.points.last == long.last)
+        let splitPace = Array(repeating: 10.0, count: 5000) + Array(repeating: 30.0, count: 5000)
+        var terrain = Array(repeating: 42.0, count: long.count)
+        terrain[7000] = 65
+        let hills = RouteThinning.thin(points: long, hints: RouteSpeedHints(recordedMPH: splitPace, altitudes: terrain), maxPoints: 10_000)
+        precondition(hills.indices.contains(5000) && hills.indices.contains(7000))
+        precondition(hills.hints.altitudes?.max() == 65)
+        for (index, value) in hills.hints.recordedMPH!.enumerated() {
+            close(value, hills.indices[index] < 5000 ? 10 : 30)
+        }
         var partial = points.prefix(10).enumerated().map { index, point in
             GPXCodec.Sample(point: point, time: Date(timeIntervalSince1970: Double(index) * 10))
         }

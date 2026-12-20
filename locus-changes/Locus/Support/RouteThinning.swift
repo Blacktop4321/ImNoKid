@@ -40,18 +40,34 @@ struct RouteGeometry {
 }
 
 enum RouteThinning {
-    static func thin(points: [RoutePoint], hints: RouteSpeedHints, maxPoints: Int)
-        -> (points: [RoutePoint], hints: RouteSpeedHints) {
-        guard points.count > max(2, maxPoints) else { return (points, hints) }
+    static func thin(points: [RoutePoint], hints: RouteSpeedHints, maxPoints: Int, extraAnchors: [Int] = [])
+        -> (points: [RoutePoint], hints: RouteSpeedHints, indices: [Int]) {
+        guard points.count > max(2, maxPoints) else { return (points, hints, Array(points.indices)) }
         let old = RouteGeometry(points)
         let d = old.cumulative
         let source = hints.validated(segmentCount: points.count - 1)
         var required: Set<Int> = [0, points.count - 1]
+        required.formUnion(extraAnchors.filter { points.indices.contains($0) })
         for stop in source.stops ?? [] {
             let i = old.upperIndex(stop.distance)
             required.insert(d[i] - stop.distance < stop.distance - d[i - 1] ? i : i - 1)
         }
-        // If anchors alone exceed the budget, retain them all.
+        // A straight line can contain a speed change or a hill. Geometry
+        // alone cannot represent either. Keep the time series aligned, even
+        // when these anchors (like stop anchors) exceed the soft point budget.
+        if let speeds = source.recordedMPH {
+            for i in 1..<speeds.count where abs(speeds[i] - speeds[i - 1]) > 1e-6 {
+                required.insert(i)
+            }
+        }
+        if let heights = source.altitudes {
+            for i in 1..<(heights.count - 1) {
+                let before = heights[i] - heights[i - 1]
+                let after = heights[i + 1] - heights[i]
+                // Retain both edges of plateaus as well as local extrema.
+                if before != after && before * after <= 0 { required.insert(i) }
+            }
+        }
         let anchors = required.sorted()
         var tolerance = 1.0
         var indices: [Int]
@@ -77,6 +93,7 @@ enum RouteThinning {
         }
         mapped.recordedMPH = source.recordedMPH.map { speeds in
             spans.enumerated().map { j, span in
+                if span.1 == span.0 + 1 { return speeds[span.0] }
                 var time = 0.0
                 for i in span.0..<span.1 { time += (d[i + 1] - d[i]) / speeds[i] }
                 // Use the new chord length so cutting a corner does not shorten playback.
@@ -93,6 +110,6 @@ enum RouteThinning {
             copy.distance = new[j] + fraction * (new[j + 1] - new[j])
             return copy
         }
-        return (result, mapped)
+        return (result, mapped, indices)
     }
 }

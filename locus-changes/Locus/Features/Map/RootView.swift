@@ -52,15 +52,19 @@ struct StatusBarView: View {
     private var display: Display {
         switch session.status {
         case .idle:
-            return tunnelConnected ? .notSpoofing : .connectVPN
+            return tunnelConnected || session.injectionMode == .nativeSpeed ? .notSpoofing : .connectVPN
         case .connecting:
             return .status("Connecting…")
         case .active:
-            return .status("Spoofing")
+            return .status(session.routeInterrupted ? "Reconnected · Route paused" : "Spoofing")
+        case .clearing:
+            return .status("Clearing location…")
+        case .clearFailed:
+            return .status("Clear unconfirmed · Retry clear")
         case .reconnecting:
             return .status("Reconnecting…")
-        case .dropped(let reason):
-            return .status(reason.isEmpty ? "Disconnected" : "Disconnected — \(reason)")
+        case .dropped:
+            return .status("Disconnected · Location unconfirmed")
         }
     }
 
@@ -73,8 +77,8 @@ struct StatusBarView: View {
         case .status:
             switch session.status {
             case .active: return LocusTheme.statusGood
-            case .connecting, .reconnecting: return LocusTheme.statusWarn
-            case .dropped: return LocusTheme.statusBad
+            case .connecting, .reconnecting, .clearing: return LocusTheme.statusWarn
+            case .dropped, .clearFailed: return LocusTheme.statusBad
             case .idle: return Color.primary.opacity(0.55)
             }
         }
@@ -222,11 +226,15 @@ struct BottomControlsView: View {
                 }
                 .buttonStyle(.plain)
 
-                if session.isSpoofing {
+                .disabled(session.clearPending || session.routeInterrupted)
+
+                if session.needsStop {
                     Button {
                         session.stop(pairing: pairing)
                     } label: {
-                        Text("Stop")
+                        Text(session.status == .clearing ? "Clearing…" : session.clearPending ? "Retry clear" : "Stop")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.white)
                             .frame(minWidth: 72)
@@ -236,6 +244,7 @@ struct BottomControlsView: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .disabled(session.status == .clearing)
                 } else {
                     Button {
                         guard let pin = session.pin else {

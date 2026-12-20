@@ -16,29 +16,7 @@ fi
 build_root="$repo_root/build-mph"
 mkdir -p "$build_root" "$repo_root/dist"
 
-xcrun swiftc Locus/Support/MovementSpeed.swift Locus/Support/PlaybackProgress.swift scripts/check_movement_speed.swift \
-  -o "$build_root/check-movement-speed"
-"$build_root/check-movement-speed"
-xcrun swiftc Locus/Support/MovementSpeed.swift Locus/Support/NativeLocationPayload.swift \
-  Locus/Support/TunnelAddressMatcher.swift scripts/check_native_speed.swift \
-  -o "$build_root/check-native-speed"
-"$build_root/check-native-speed"
-xcrun swiftc Locus/Support/MovementSpeed.swift Locus/Support/PlaybackProgress.swift \
-  Locus/Support/RouteTiming.swift Locus/Support/RouteSpeedProfile.swift \
-  Locus/Support/OSMRouteMatcher.swift Locus/Support/RouteThinning.swift Locus/Support/GPXCodec.swift \
-  Locus/Support/RecordedRoute.swift Locus/Support/ScheduledRoute.swift scripts/check_route_features.swift \
-  -o "$build_root/check-route-features"
-"$build_root/check-route-features"
-xcrun swiftc Locus/Support/MovementSpeed.swift Locus/Support/RouteTiming.swift \
-  Locus/Support/RouteSpeedProfile.swift Locus/Support/OSMRouteMatcher.swift \
-  scripts/check_osm_matching.swift -o "$build_root/check-osm-matching"
-"$build_root/check-osm-matching"
-
-xcrun swiftc Locus/Support/MovementSpeed.swift Locus/Support/RouteTiming.swift \
-  Locus/Support/NativeLocationPayload.swift Locus/Support/RouteSpeedProfile.swift \
-  Locus/Support/DrivingDynamics.swift Locus/Support/FlightPlan.swift \
-  scripts/check_dynamics.swift -o "$build_root/check-dynamics"
-"$build_root/check-dynamics"
+bash scripts/check_all.sh
 
 xcodegen generate
 if ! xcodebuild \
@@ -60,11 +38,16 @@ fi
 
 app_path="$build_root/DerivedData/Build/Products/Release-iphoneos/RimoSpoof.app"
 test -f "$app_path/RimoSpoof"
+test -f "$app_path/PlugIns/RouteActivity.appex/RouteActivity"
 package_root="$(mktemp -d "$build_root/ipa.XXXXXX")"
 trap 'rm -rf "$package_root"' EXIT
 mkdir -p "$package_root/Payload"
 cp -R "$app_path" "$package_root/Payload/RimoSpoof.app"
 cp LICENSE "$package_root/Payload/RimoSpoof.app/LocusLicense.txt"
 ditto -c -k --sequesterRsrc --keepParent \
-  "$package_root/Payload" "$repo_root/dist/RimoSpoof-1.7.0-unsigned.ipa"
-echo "Created dist/RimoSpoof-1.7.0-unsigned.ipa. Sign it with your sideloading tool before installing."
+  "$package_root/Payload" "$repo_root/dist/RimoSpoof-1.8.0-unsigned.ipa"
+echo "Created dist/RimoSpoof-1.8.0-unsigned.ipa. Sign it with your sideloading tool before installing."
+# A second package supports signing tools that cannot sign app extensions.
+mv "$package_root/Payload/RimoSpoof.app/PlugIns/RouteActivity.appex" "$package_root/"
+ditto -c -k --sequesterRsrc --keepParent \
+  "$package_root/Payload" "$repo_root/dist/RimoSpoof-1.8.0-no-widget-unsigned.ipa"

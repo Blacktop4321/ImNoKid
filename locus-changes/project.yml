@@ -16,11 +16,17 @@ settings:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    MARKETING_VERSION: "1.8.0"
+    CURRENT_PROJECT_VERSION: "15"
 targets:
   Locus:
     type: application
     platform: iOS
+    dependencies:
+      - target: RouteActivity
+        embed: true
     sources:
+      - path: Shared
       - path: Locus
         excludes:
           - "**/Info.plist"
@@ -32,8 +38,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chrismack.locus
         PRODUCT_NAME: RimoSpoof
-        MARKETING_VERSION: "1.7.0"
-        CURRENT_PROJECT_VERSION: "14"
         INFOPLIST_FILE: Locus/Resources/Info.plist
         CODE_SIGN_ENTITLEMENTS: Locus/Resources/Locus.entitlements
         CODE_SIGN_STYLE: Automatic
@@ -59,3 +63,22 @@ targets:
         ENABLE_BITCODE: NO
         SUPPORTS_MACCATALYST: NO
         SWIFT_OBJC_BRIDGING_HEADER: ""
+  RouteActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Shared
+      - path: Widget
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chrismack.locus.RouteActivity
+        PRODUCT_NAME: RouteActivity
+        INFOPLIST_FILE: Widget/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        SUPPORTS_MACCATALYST: NO
+        CODE_SIGN_STYLE: Automatic
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
