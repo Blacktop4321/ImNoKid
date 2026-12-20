@@ -195,6 +195,12 @@ struct RouteFeatureChecks {
         for (index, value) in hills.hints.recordedMPH!.enumerated() {
             close(value, hills.indices[index] < 5000 ? 10 : 30)
         }
+        var sparseHeights = Array<Double?>(repeating: nil, count: long.count)
+        sparseHeights[314] = 71
+        let sparse = RouteRecording.build(name: "Sparse", recordedAt: Date(), points: long,
+                                          speeds: longSpeeds, stops: [], altitudes: sparseHeights)!
+        precondition(sparse.elevations?.compactMap { $0 } == [71])
+        precondition(sparse.points.contains(long[314]) && sparse.altitudes?.last == 71)
         var partial = points.prefix(10).enumerated().map { index, point in
             GPXCodec.Sample(point: point, time: Date(timeIntervalSince1970: Double(index) * 10))
         }

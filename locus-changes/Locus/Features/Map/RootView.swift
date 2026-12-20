@@ -225,7 +225,6 @@ struct BottomControlsView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-
                 .disabled(session.clearPending || session.routeInterrupted)
 
                 if session.needsStop {

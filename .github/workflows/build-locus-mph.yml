@@ -58,6 +58,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Save generated Xcode project for the source archive
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: RimoSpoof-1.8.0-project
+          path: |
+            locus/Locus.xcodeproj/project.pbxproj
+            locus/Locus.xcodeproj/project.xcworkspace/contents.xcworkspacedata
+            locus/Locus.xcodeproj/xcshareddata/xcschemes/*.xcscheme
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
