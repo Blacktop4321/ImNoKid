@@ -170,12 +170,12 @@ struct RouteFeatureChecks {
         limits[20] = 25
         let alternating = RouteThinning.thin(points: points, hints: RouteSpeedHints(recordedMPH: speeds), maxPoints: 5)
         precondition(alternating.points == points && alternating.hints.recordedMPH == speeds)
-        // With a uniform pace, geometry can still shrink to just endpoints and stop anchors.
+        // The point budget is soft. Keep both edges of each posted zone and the stop.
         let hints = RouteSpeedHints(recordedMPH: Array(repeating: 15, count: 100), speedLimitMPH: limits, stops: [stop])
         let thin = RouteThinning.thin(points: points, hints: hints, maxPoints: 5)
-        precondition(thin.points.count <= 5 && thin.points.first == points.first && thin.points.last == points.last)
+        precondition(thin.indices == [0, 2, 3, 20, 21, 50, 100])
         precondition(thin.points.contains(points[50]))
-        precondition(thin.hints.speedLimitMPH! == [25, nil])
+        precondition(thin.hints.speedLimitMPH! == [nil, 40, nil, 25, nil, nil])
         precondition(abs(thin.hints.stops![0].distance - middle) < 5)
         let reduced = RecordedRoute(name: "New", recordedAt: Date(), points: thin.points,
                                     segmentMPH: thin.hints.recordedMPH!, stops: thin.hints.stops)

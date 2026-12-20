@@ -60,6 +60,15 @@ enum RouteThinning {
                 required.insert(i)
             }
         }
+        // Keep the exact boundaries of mapped and manually edited speed zones.
+        // Taking the minimum across a long straight road would extend a short
+        // slow zone into every adjacent block when saving a schedule.
+        for i in 1..<(points.count - 1) {
+            if source.speedLimitMPH?[i] != source.speedLimitMPH?[i - 1] ||
+                source.roadClasses?[i] != source.roadClasses?[i - 1] {
+                required.insert(i)
+            }
+        }
         if let heights = source.altitudes {
             for i in 1..<(heights.count - 1) {
                 let before = heights[i] - heights[i - 1]

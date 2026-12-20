@@ -27,8 +27,12 @@ struct ScheduledRoute: Codable, Identifiable {
                         speedLimitMPH: speedLimitMPH, stops: stops, altitudes: altitudes)
     }
 
+    var isFlight: Bool { travelMode == "fly" && recordedMPH != nil && altitudes != nil }
+
     var source: RouteSpeedSource {
-        hints.availableSource(RouteSpeedSource(rawValue: speedSource ?? "") ?? .target)
+        // Older schedules may have saved a manual speed source with a flight.
+        if isFlight { return .recorded }
+        return hints.availableSource(RouteSpeedSource(rawValue: speedSource ?? "") ?? .target)
     }
 
     var distance: Double { RouteTiming.segmentLengths(points).reduce(0, +) }

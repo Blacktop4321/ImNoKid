@@ -11,9 +11,10 @@ swiftc Locus/Support/MovementSpeed.swift Locus/Support/NativeLocationPayload.swi
   Locus/Support/TunnelAddressMatcher.swift scripts/check_native_speed.swift \
   -o "$build_root/check-native-speed"
 "$build_root/check-native-speed"
-for check in route_features gpx recordings; do
+for check in route_features gpx recordings history drive_csv road_edits route_import; do
   swiftc Locus/Support/{MovementSpeed,PlaybackProgress,RouteTiming,RouteSpeedProfile,OSMRouteMatcher}.swift \
-    Locus/Support/{RouteThinning,GPXCodec,RecordedRoute,ScheduledRoute}.swift "scripts/check_${check}.swift" \
+    Locus/Support/{RouteThinning,GPXCodec,RecordedRoute,ScheduledRoute,RoadEdits}.swift \
+    Locus/Support/{DriveHistory,DriveCSV,RouteImport}.swift Locus/Engine/OverpassClient.swift "scripts/check_${check}.swift" \
     -o "$build_root/check-$check"
   "$build_root/check-$check"
 done

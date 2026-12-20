@@ -28,6 +28,8 @@ struct OSMChecks {
         func decode(_ value: String) throws -> OSMElements {
             try JSONDecoder().decode(OSMElements.self, from: Data(value.utf8))
         }
+        let partial = json.replacingOccurrences(of: "\"elements\"", with: "\"remark\":\"runtime error\",\"elements\"")
+        precondition((try? decode(partial)) == nil)
         let elements = try decode(json)
         precondition(elements.ways.count == 2 && elements.nodes.count == 4)
         let profile = OSMRouteMatcher.match(route: route, elements: elements)
@@ -48,11 +50,104 @@ struct OSMChecks {
         precondition(forward.speedLimitMPH.allSatisfy { $0 == 30 })
         precondition(reverse.speedLimitMPH.allSatisfy { $0 == 25 })
         let north = [39.999, 40.0, 40.001].map { RoutePoint(latitude: $0, longitude: lon(300)) }
-        precondition(OSMRouteMatcher.match(route: north, elements: withoutJunction).stops.count == 1)
-        let noSideSign = try decode(json.replacingOccurrences(of: "\"node\",\"id\":6", with: "\"node\",\"id\":66"))
-        precondition(OSMRouteMatcher.match(route: north, elements: noSideSign).stops.isEmpty)
+        // The side street's sign is north of the intersection. It applies to southbound traffic.
+        precondition(OSMRouteMatcher.match(route: north, elements: withoutJunction).stops.isEmpty)
+        let south = Array(north.reversed())
+        precondition(OSMRouteMatcher.match(route: south, elements: withoutJunction).stops.count == 1)
+        let noSideSign = json.replacingOccurrences(of: #""node","id":6"#, with: #""node","id":66"#)
+        let minorOnly = try decode(noSideSign)
+        precondition(OSMRouteMatcher.match(route: north, elements: minorOnly).stops.isEmpty)
+        let allWay = try decode(noSideSign.replacingOccurrences(of: #""highway":"stop""#,
+                                                                with: #""highway":"stop","stop":"all""#))
+        precondition(OSMRouteMatcher.match(route: north, elements: allWay).stops.count == 1)
+        let turn = [route[0], route[30], north[2]]
+        let turning = OSMRouteMatcher.match(route: turn, elements: elements)
+        precondition(turning.stops.map(\.kind) == [.trafficSignal, .stopSign])
 
-        // A sparse 20 km diagonal motorway edge must index as a corridor and still match.
+        // Co-located signals are one event per approach, even on a tight turnaround.
+        let around = OSMRouteMatcher.match(route: [route[0], route[16], route[0]], elements: elements)
+        precondition(around.stops.count == 2 && around.stops.allSatisfy { $0.kind == .trafficSignal })
+        precondition(abs(around.stops[1].distance - 170) < 2)
+        // The same spacing between two separately connected junctions must preserve both.
+        let adjacent = try decode("""
+        {"elements":[
+          {"type":"way","id":1,"nodes":[1,2,3,4],"tags":{"highway":"residential"},
+           "geometry":[{"lat":40,"lon":-75},{"lat":40,"lon":\(lon(150))},
+                       {"lat":40,"lon":\(lon(160))},{"lat":40,"lon":\(lon(400))}]},
+          {"type":"way","id":2,"nodes":[2,5],"tags":{"highway":"residential"},
+           "geometry":[{"lat":40,"lon":\(lon(150))},{"lat":40.001,"lon":\(lon(150))}]},
+          {"type":"way","id":3,"nodes":[3,6],"tags":{"highway":"residential"},
+           "geometry":[{"lat":40,"lon":\(lon(160))},{"lat":39.999,"lon":\(lon(160))}]},
+          {"type":"node","id":2,"lat":40,"lon":\(lon(150)),"tags":{"highway":"traffic_signals"}},
+          {"type":"node","id":3,"lat":40,"lon":\(lon(160)),"tags":{"highway":"stop","direction":"forward"}}
+        ]}
+        """)
+        precondition(OSMRouteMatcher.match(route: route, elements: adjacent).stops.map(\.kind) == [.trafficSignal, .stopSign])
+        precondition(OSMRouteMatcher.match(route: Array(route.reversed()), elements: adjacent).stops.count == 1)
+
+        let twoRoads = """
+        {"elements":[
+          {"type":"way","id":1,"nodes":[1,2,3],"tags":{"highway":"primary","oneway":"yes","maxspeed":"45 mph"},
+           "geometry":[{"lat":39.99996,"lon":-75},{"lat":39.99996,"lon":\(lon(200))},{"lat":39.99996,"lon":\(lon(400))}]},
+          {"type":"way","id":2,"nodes":[4,5,6],"tags":{"highway":"service","oneway":"-1","maxspeed:backward":"15 mph"},
+           "geometry":[{"lat":40.00004,"lon":-75},{"lat":40.00004,"lon":\(lon(200))},{"lat":40.00004,"lon":\(lon(400))}]},
+          {"type":"node","id":5,"lat":40.00004,"lon":\(lon(200)),"tags":{"highway":"traffic_signals"}}
+        ]}
+        """
+        let parallel = try decode(twoRoads)
+        let east = OSMRouteMatcher.match(route: route, elements: parallel)
+        let west = OSMRouteMatcher.match(route: Array(route.reversed()), elements: parallel)
+        precondition(east.speedLimitMPH.allSatisfy { $0 == 45 } && east.stops.isEmpty)
+        precondition(west.speedLimitMPH.allSatisfy { $0 == 15 } && west.stops.count == 1)
+        let twoWay = try decode(twoRoads.replacingOccurrences(of: "yes", with: "no")
+            .replacingOccurrences(of: #""-1""#, with: #""no""#))
+        let ambiguous = OSMRouteMatcher.match(route: route, elements: twoWay)
+        precondition(ambiguous.matchedFraction == 0 && ambiguous.limitFraction == 0 && ambiguous.stops.isEmpty)
+
+        // Directional signs, a duplicate pair of signal nodes and an independently mapped sign.
+        let controls = try decode("""
+        {"elements":[
+          {"type":"way","id":1,"nodes":[1,2,3,4,5,6,7],
+           "tags":{"highway":"secondary","maxspeed":"45 mph","maxspeed:backward":"signals"},
+           "geometry":[{"lat":40,"lon":-75},{"lat":40,"lon":\(lon(50))},{"lat":40,"lon":\(lon(100))},
+                       {"lat":40,"lon":\(lon(150))},{"lat":40,"lon":\(lon(200))},{"lat":40,"lon":\(lon(210))},
+                       {"lat":40,"lon":\(lon(400))}]},
+          {"type":"node","id":2,"lat":40,"lon":\(lon(50)),"tags":{"traffic_sign:forward":"US:R1-1"}},
+          {"type":"node","id":3,"lat":40,"lon":\(lon(100)),"tags":{"traffic_sign:backward":"stop"}},
+          {"type":"node","id":4,"lat":40,"lon":\(lon(150)),
+           "tags":{"highway":"traffic_signals","traffic_signals:direction":"backward"}},
+          {"type":"node","id":5,"lat":40,"lon":\(lon(200)),"tags":{"crossing":"traffic_signals"}},
+          {"type":"node","id":6,"lat":40,"lon":\(lon(210)),"tags":{"highway":"traffic_signals"}},
+          {"type":"node","id":8,"lat":39.99997,"lon":\(lon(300)),"tags":{"traffic_sign":"US:R1-1","direction":"270"}}
+        ]}
+        """)
+        let returnTrip = [route[0], route[40], route[40], route[0]]
+        let visits = OSMRouteMatcher.match(route: returnTrip, elements: controls)
+        precondition(visits.speedLimitMPH == [45, nil, nil])
+        precondition(abs(visits.limitFraction - 0.5) < 1e-6)
+        precondition(visits.stops.map(\.kind) == [.stopSign, .trafficSignal, .stopSign, .trafficSignal,
+                                               .trafficSignal, .stopSign])
+        for (hit, expected) in zip(visits.stops, [50.0, 200, 300, 590, 650, 700]) {
+            precondition(abs(hit.distance - expected) < 2)
+        }
+
+        // Multiple real speed zones or a short overlap must not be replaced by one midpoint.
+        let zones = """
+        {"elements":[
+          {"type":"way","id":1,"nodes":[1,2],"tags":{"highway":"secondary","maxspeed:lanes":"25 mph|25 mph"},
+           "geometry":[{"lat":40,"lon":-75},{"lat":40,"lon":\(lon(100))}]},
+          {"type":"way","id":2,"nodes":[2,3],"tags":{"highway":"secondary","maxspeed":"45 mph"},
+           "geometry":[{"lat":40,"lon":\(lon(100))},{"lat":40,"lon":\(lon(400))}]}
+        ]}
+        """
+        let span = [route[0], route[40]]
+        let mixed = OSMRouteMatcher.match(route: span, elements: try decode(zones))
+        precondition(mixed.speedLimitMPH == [25] && abs(mixed.limitFraction - 1) < 1e-6)
+        let missing = try decode(zones.replacingOccurrences(of: "45 mph", with: "none"))
+        let sparse = OSMRouteMatcher.match(route: span, elements: missing)
+        precondition(sparse.speedLimitMPH == [nil] && abs(sparse.limitFraction - 0.25) < 0.03)
+
+        // A sparse 20 km diagonal motorway edge must still match without a giant bounding box.
         let diagonal = """
         {"elements":[{"type":"way","id":50,"nodes":[50,51],"tags":{"highway":"motorway","maxspeed":"65 mph"},
           "geometry":[{"lat":40,"lon":-75},{"lat":40.127,"lon":-74.834}]}]}
@@ -64,14 +159,31 @@ struct OSMChecks {
         let highway = OSMRouteMatcher.match(route: along, elements: try decode(diagonal))
         precondition(highway.roadClasses.allSatisfy { $0 == .highway } && highway.speedLimitMPH.allSatisfy { $0 == 65 })
 
-        for tag in ["35 mph", "35mph", " 35 mph ; 30"] {
+        let wrongWay = OSMRouteMatcher.match(route: [along.last!, along[0]], elements: try decode(diagonal))
+        precondition(wrongWay.matchedFraction == 0)
+
+        // A shorter path across the date line must not generate a world-spanning grid.
+        let across = [179.999, 180, -179.999].map { RoutePoint(latitude: 0, longitude: $0) }
+        let dateLine = try decode("""
+        {"elements":[{"type":"way","id":1,"nodes":[1,2,3],"tags":{"highway":"road","maxspeed":"35 mph"},
+         "geometry":[{"lat":0,"lon":179.999},{"lat":0,"lon":-180},{"lat":0,"lon":-179.999}]},
+         {"type":"node","id":2,"lat":0,"lon":-180,"tags":{"crossing":"traffic_signals"}}]}
+        """)
+        let crossing = OSMRouteMatcher.match(route: [across[0], across[2]], elements: dateLine)
+        precondition(OSMRouteMatcher.simplify(across, toleranceMeters: 1) == [across[0], across[2]])
+        precondition(crossing.stops.count == 1 && abs(crossing.stops[0].distance - 111) < 1)
+        precondition(crossing.speedLimitMPH == [35])
+        let unknown = OSMRouteMatcher.merge(profile: crossing, mapKitClasses: [.mainRoad], segmentCount: 1)
+        precondition(unknown.roadClasses == [.mainRoad])
+
+        for tag in ["35 mph", "35mph", " 35 MPH ; 35mph", "35 mph|35 mph"] {
             precondition(OSMRouteMatcher.maxspeedMPH(tag) == 35)
         }
-        for tag in ["50", "50 km/h"] {
+        for tag in ["50", "50 km/h", "50kmh", "50 KPH", "50 kmph"] {
             precondition(abs((OSMRouteMatcher.maxspeedMPH(tag) ?? 0) - 31.0686) < 0.0001)
         }
-        precondition(OSMRouteMatcher.maxspeedMPH("40;30") == 40 / 1.609344)
-        for tag: String? in ["none", "US:urban", "walk", "signals", "", "201 mph", nil] {
+        for tag: String? in ["none", "US:urban", "walk", "signals", "", "201 mph", "40;30", "35 mph ; 30",
+                             "50|70", "50|", "35 mph @ (Mo-Fr)", "0", "-2", "NaN", "1e2", nil] {
             precondition(OSMRouteMatcher.maxspeedMPH(tag) == nil)
         }
         precondition(OSMRouteMatcher.roadClass(highway: "trunk_link") == .highway)

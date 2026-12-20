@@ -92,18 +92,33 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>GPX Track</string>
+			<string>Route or drive history</string>
 			<key>LSHandlerRank</key>
 			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>com.topografixix.gpx</string>
+				<string>com.topografix.gpx</string>
 				<string>public.xml</string>
+				<string>public.json</string>
+				<string>public.comma-separated-values-text</string>
 			</array>
 		</dict>
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.xml</string></array>
+			<key>UTTypeDescription</key>
+			<string>GPX Track</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.topografix.gpx</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>gpx</string></array>
+			</dict>
+		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
 			<array>

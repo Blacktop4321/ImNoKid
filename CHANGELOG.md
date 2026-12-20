@@ -1,5 +1,12 @@
 # RimoSpoof update log
 
+## 1.9.0 (build 16)
+
+- Match directional limits and controls to the route, retain partial matches and show numeric limit coverage separately from road coverage.
+- Inspect and correct speed zones, signs and traffic lights. Choose a 15-second pause at every light or simulated phases.
+- Import Google Maps Timeline JSON and coordinate CSV from Files. Search by date, select a segment, save timed drives or export GPX.
+- Search for airports, preview flights from 1 km, use flight speeds automatically and check Native Speed v2 on departure and reconnect.
+
 ## 1.8.0 (build 15)
 
 - Keep Retry clear visible after a failed Stop, including after relaunch. Check fresh iOS readings separately from the engine acknowledgement.

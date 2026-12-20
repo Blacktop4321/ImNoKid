@@ -1,4 +1,22 @@
-# RimoSpoof 1.8.0
+# RimoSpoof 1.9.0
+
+## Import an earlier drive
+
+In **Routes → Import GPX, Timeline or CSV**, choose a file from Files, then select one trip or segment. Filter the list by date or name. Files up to 64 MiB are parsed on the phone. You can export the selected track as GPX. Timed routes also offer **Save to recordings**.
+
+- [Google Maps on iPhone](https://support.google.com/maps/answer/6258979?hl=en&co=GENIE.Platform%3DiOS) offers **Profile → Settings → Location & Privacy → Export Timeline data**. Save the JSON file to Files. [On Android](https://support.google.com/maps/answer/6258979?hl=en&co=GENIE.Platform%3DAndroid), use **Settings → Location → Location services → Timeline → Export Timeline data**. Transfer the file to your iPhone privately. The importer accepts on-device Timeline paths, older Takeout activity paths and dated Location History records. Google must have collected the points at the time.
+- [Apple Maps Visited Places](https://support.apple.com/guide/iphone/view-visited-places-iph0c2597c4f/ios) documents sharing places. A place or directions link has no timestamped driving history. You can build a new route between places.
+- [Life360](https://support.life360.com/hc/en-us/articles/23053602225559-Location-Drive-History) says the app cannot export driving records. Its separate [personal information request](https://support.life360.com/hc/en-us/articles/23053465742743-Privacy-Center) may provide data in other formats. Only an export with successive coordinates can supply a path.
+
+For a generic export use a UTF-8 CSV with one point per row in travel order. Only latitude and longitude are required. Elevation is in meters. Use ISO 8601 timestamps with Z or an offset. Unix seconds and milliseconds can use timestamp_s and timestamp_ms. Change trip_id or insert a blank row between drives.
+
+```csv
+trip_id,latitude,longitude,timestamp,elevation_m
+A,0.0000,0.0000,2025-01-01T12:00:00Z,25
+A,0.0010,0.0000,2025-01-01T12:00:10Z,30
+```
+
+Timeline and CSV skip Overpass queries. The map and airport searches still use Apple services. History imports split reversed times, gaps over 15 minutes, implied speeds over 200 mph and untimed jumps over 10 km. Sparse histories can miss turns and stops. Recorded speeds are estimates between samples. Missing or repeated times fall back to path-only playback. For future drives, **Record a real route** can capture more detail.
 
 ## Stop and reconnect
 
@@ -20,9 +38,9 @@ On the map, green means under 30 mph, blue 30 to under 45, orange 45 to under 60
 
 ## Flights
 
-Choose **Fly**, place the start and end pins on airports at least 20 km apart, then tap **Build flight**. Review the distance, duration, cruise speed and altitude. Keep **Flight** selected as the speed source to follow the takeoff, climb, cruise, descent and landing profile. You can play the route now or schedule it. Flights follow a great circle and make no Apple Maps directions or OpenStreetMap requests.
+Choose **Fly**, search for the departure and arrival airports in Apple Maps or use the pin menu, then tap **Build flight → Start flight**. Endpoints must be at least 1 km apart. Short routes scale the flight profile for testing. Speed and altitude are modeled over a great circle. They do not represent an actual flight plan, runway elevation or air traffic. Flight playback selects its own speeds automatically and skips road lookups, driving acceleration limits and GPS jitter.
 
-After updating RimoSpoof, re-sign and install the new Native Speed helper for flight speed and altitude. Start it with the Windows launcher and choose **Native Speed**. The older helper caps readings at 100 m/s (about 224 mph) and omits altitude. **Coordinates** sends position only.
+**Coordinates** sends position only. In **Native Speed**, use helper v2 and the Windows launcher for full speed and altitude. The app checks compatibility before takeoff and when reconnecting. The 1.8.0 v2 helper and launcher remain compatible.
 
 ## Realistic GPS
 
@@ -30,17 +48,19 @@ Turn on **Realistic GPS jitter** in the planner’s **Speed** section to add a f
 
 ## OpenStreetMap speed limits and stops
 
-In Drive mode, Apple Maps routes, drawn paths and untimed GPX imports can use OpenStreetMap data. Wait for the coverage report before starting or scheduling a drive. Choose **Road type** to use posted limits where available and your road-class speeds elsewhere. Coverage varies. If the request fails or less than 20% of the route matches, the planner uses its previous speed options. Recordings never trigger a lookup.
+In Drive mode, Apple Maps routes, drawn paths and untimed GPX imports can use OpenStreetMap data. Wait for **Street data** to show the share of the route matched to roads, sampled numeric limit coverage and counts of signals and signs. Use **Refresh road data** to retry. Partial matches are retained. Heading, one-way restrictions and approach direction help distinguish side streets, ramps and intersections. The app cannot verify current legal limits, construction, school hours or light phases.
 
-Both Target and Road type playback brake for mapped stop signs and simulated red lights. About 40% of lights are green. Reds last 5–40 seconds. Trip estimates include average waits, and schedules save the data available when created.
+Choose **Road type** for manual limits first, then mapped limits, then road-class defaults. Speed variation never raises a numeric limit target. Tap **Review limits and stops** to inspect the limit at a point. Tap the map or use the slider, mark A, move to B and apply a limit. **Stops & lights** adds, changes or removes individual controls. Corrections stay with this path and new schedules. Switching or rebuilding paths clears them. **Export GPX** preserves the original imported samples, without manual street corrections.
 
-**Privacy.** Lookups are on by default and send simplified route coordinates, including endpoints, to the public Overpass API at overpass-api.de. To prevent lookups, turn off **Use OpenStreetMap speed limits and stops** in the planner’s **Speed** section before selecting a driving route.
+Stop signs trigger a full stop. Simulated signals are about 40% green, with reds lasting 5–40 seconds. **Stop at every traffic light** uses a fixed 15-second stop at each detected or manually added signal. The estimate and new schedules include this choice.
+
+**Privacy.** Lookups are on by default and send simplified route coordinates, including endpoints, to the public Overpass API at overpass-api.de. Turn off **Use OpenStreetMap speed limits and stops** before selecting a driving route to prevent those lookups. Recordings, timed GPX, Timeline and CSV imports skip this lookup.
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/).
 
 ## Native Speed setup
 
-This branch builds RimoSpoof 1.8.0 in two unsigned variants and a separate unsigned Locus Speed Helper. The experimental engine sends complete CLLocation readings with speed and course through a separately running XCTest helper. Windows starts that helper; no local Mac or jailbreak is required. The default Coordinates engine retains the original latitude/longitude simulation.
+This branch builds RimoSpoof 1.9.0 in two unsigned variants and a separate unsigned Locus Speed Helper. The experimental engine sends complete CLLocation readings with speed and course through a separately running XCTest helper. Windows starts that helper. The default Coordinates engine retains the original latitude/longitude simulation.
 
 Use the two IPAs with `native-speed-helper/windows/Start-Native-Speed.cmd`; see [the setup steps](native-speed-helper/README.txt). Stop an existing spoof before switching engines. Native route and joystick movement send speed and course; holding a location and reaching the route endpoint send zero speed. Movement check distinguishes requested helper speed from actual iOS readings. The VPN check now recognizes LocalDevVPN's 10.7.1.1 interface separately from its 10.7.0.1 device endpoint.
 

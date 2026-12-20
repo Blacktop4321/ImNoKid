@@ -2,7 +2,7 @@ name: Build RimoSpoof and native speed helper
 
 on:
   push:
-    branches: [locus-mph-build, rimospoof-route-controls, rimospoof-1.8.0]
+    branches: [locus-mph-build, rimospoof-route-controls, rimospoof-1.9.0]
   workflow_dispatch:
 
 permissions:
@@ -45,23 +45,23 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: RimoSpoof-1.8.0-unsigned
-          path: locus/dist/RimoSpoof-1.8.0-unsigned.ipa
+          name: RimoSpoof-1.9.0-unsigned
+          path: locus/dist/RimoSpoof-1.9.0-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
 
       - name: Upload IPA for signers without extension support
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: RimoSpoof-1.8.0-no-widget-unsigned
-          path: locus/dist/RimoSpoof-1.8.0-no-widget-unsigned.ipa
+          name: RimoSpoof-1.9.0-no-widget-unsigned
+          path: locus/dist/RimoSpoof-1.9.0-no-widget-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
 
       - name: Save generated Xcode project for the source archive
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: RimoSpoof-1.8.0-project
+          name: RimoSpoof-1.9.0-project
           path: |
             locus/Locus.xcodeproj/project.pbxproj
             locus/Locus.xcodeproj/project.xcworkspace/contents.xcworkspacedata
@@ -73,7 +73,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: RimoSpoof-1.8.0-build-log
+          name: RimoSpoof-1.9.0-build-log
           path: locus/build-mph/xcodebuild.log
           if-no-files-found: ignore
           retention-days: 7

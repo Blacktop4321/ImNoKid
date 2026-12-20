@@ -1,24 +1,31 @@
 import Foundation
 
 enum FlightPlan {
+    static let minimumDistanceMeters = 1_000.0
+
     static func build(from: RoutePoint, to: RoutePoint)
         -> (points: [RoutePoint], segmentMPH: [Double], altitudes: [Double])? {
         let distance = RouteTiming.segmentLengths([from, to])[0]
-        guard distance >= 20_000 else { return nil }
-        let cruise = min(530, max(280, 280 + (distance / 1000 - 100) * 0.5))
-        let airborne = distance - 3500
-        let requiredRun = 1.0 / 0.055 + 1.0 / 0.05
-        let height = min(11_000, 0.04 * distance, airborne / requiredRun)
-        let touchdown = distance - 1500
-        func profile(_ x: Double) -> (mph: Double, altitude: Double) {
-            if x <= 2000 { return (20 + 145 * x / 2000, 0) }
-            if x >= touchdown { return (20 + 140 * (distance - x) / 1500, 0) }
-            let climb = (x - 2000) * 0.055 / height
+        guard distance >= minimumDistanceMeters else { return nil }
+
+        // Below 20 km, shorten the rolls and scale speed by the square root of
+        // runway length. This keeps acceleration similar even on a 1 km demo.
+        let scale = min(1, distance / 20_000)
+        let takeoff = 2_000 * scale
+        let touchdown = distance - 1_500 * scale
+        let airborne = touchdown - takeoff
+        let rotationMPH = 165 * sqrt(scale)
+        let landingMPH = 160 * sqrt(scale)
+        let cruiseMPH = min(530, 280 + max(0, distance / 1_000 - 100) * 0.5) * sqrt(scale)
+        // Leave a level cruise between the climb and descent on short flights.
+        let height = min(11_000, airborne * 0.018)
+        func airborneProfile(_ x: Double) -> (mph: Double, altitude: Double) {
+            let climb = (x - takeoff) * 0.055 / height
             let descent = (touchdown - x) * 0.05 / height
             let t = min(1, climb, descent)
             let smooth = t * t * (3 - 2 * t)
-            let runway = climb < descent ? 165.0 : 160.0
-            return (runway + (cruise - runway) * smooth, height * smooth)
+            let runwayMPH = climb < descent ? rotationMPH : landingMPH
+            return (runwayMPH + (cruiseMPH - runwayMPH) * smooth, height * smooth)
         }
 
         // Slerp in an orthonormal basis of the great-circle plane.
@@ -44,26 +51,37 @@ enum FlightPlan {
                               longitude: atan2(v.y, v.x) / radians)
         }
 
-        let spacing = max(150, distance / 9000)
-        let count = min(9000, Int(ceil(distance / spacing)))
         var points = [from]
         var altitudes = [0.0]
         var speeds: [Double] = []
-        var previous = 0.0
-        // Reserve near-150 m samples for both rolls even on long flights.
-        func appendLeg(to end: Double, segments: Int) {
-            let start = previous
-            for i in 1...segments {
-                let x = i == segments ? end : start + (end - start) * Double(i) / Double(segments)
+
+        // Sample the rolls at roughly one-second intervals of constant
+        // acceleration. Each segment's mean speed reproduces its travel time.
+        func appendRoll(start: Double, end: Double, fromMPH: Double, toMPH: Double) {
+            let mean = MovementSpeed.metersPerSecond(forMPH: (fromMPH + toMPH) / 2)
+            let count = Int(ceil((end - start) / mean))
+            for i in 1...count {
+                let t = Double(i) / Double(count)
+                let fraction = t * (2 * fromMPH + (toMPH - fromMPH) * t) / (fromMPH + toMPH)
+                let x = i == count ? end : start + (end - start) * fraction
                 points.append(x == distance ? to : point(x))
-                altitudes.append(profile(x).altitude)
-                speeds.append(profile((previous + x) / 2).mph)
-                previous = x
+                altitudes.append(0)
+                speeds.append(fromMPH + (toMPH - fromMPH) * (Double(i) - 0.5) / Double(count))
             }
         }
-        appendLeg(to: 2000, segments: 14)
-        appendLeg(to: touchdown, segments: count - 24)
-        appendLeg(to: distance, segments: 10)
+        appendRoll(start: 0, end: takeoff, fromMPH: 12, toMPH: rotationMPH)
+
+        // Keep enough samples to resolve the climb on the shortest route
+        // and leave room for both rolls within the 9,000-segment budget.
+        let count = min(8_900, max(40, Int(ceil(airborne / 150))))
+        for i in 1...count {
+            let x = takeoff + airborne * Double(i) / Double(count)
+            let midpoint = takeoff + airborne * (Double(i) - 0.5) / Double(count)
+            points.append(point(x))
+            altitudes.append(i == count ? 0 : airborneProfile(x).altitude)
+            speeds.append(airborneProfile(midpoint).mph)
+        }
+        appendRoll(start: touchdown, end: distance, fromMPH: landingMPH, toMPH: 0)
         return (points, speeds, altitudes)
     }
 }

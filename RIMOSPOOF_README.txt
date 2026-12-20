@@ -1,6 +1,18 @@
-RIMOSPOOF 1.8.0
+RIMOSPOOF 1.9.0
 
-NEW IN THIS VERSION
+IMPORT A PAST DRIVE
+Use Routes > Import GPX, Timeline or CSV. Choose a file up to 64 MB in Files.
+On iPhone, open your Google Maps profile > Settings > Location & Privacy >
+Export Timeline data. Save the JSON to Files, then select a trip in RimoSpoof.
+History needs actual path points. Apple Maps place links and Life360 trip
+summaries cannot provide the path. A CSV can use the column names latitude,
+longitude, timestamp, elevation_m and trip_id. Only coordinates are required.
+For a timed example, use a timestamp like 2025-01-01T12:00:00Z.
+Route timing comes from the exported samples. Missing or repeated times
+fall back to a path. Sparse exports can miss turns or stops. Timeline and
+CSV skip OpenStreetMap requests. Review before starting playback.
+
+STOP AND RECOVERY
 If Stop fails, reconnect and choose Retry clear. Check for a fresh location
 in Movement check before relying on location sharing. An interrupted route
 retains progress while the app remains open. Reconnect, then choose Resume.
@@ -10,8 +22,10 @@ Siri actions for pause, resume, stop and status. Try saying "Pause the route
 in RimoSpoof" or "Check simulation status in RimoSpoof".
 
 FLIGHTS
-Choose Fly, set airport pins at least 20 km apart and tap Build flight.
-Re-sign and install the new Native Speed helper for flight speed and altitude.
+Choose Fly and search for departure and arrival airports or use map pins.
+Choose points at least 1 km apart, then Build flight and Start flight.
+Fly uses its own speed and altitude profile. For Native Speed, use the v2
+helper and Windows launcher. The v2 helper from 1.8.0 remains compatible.
 Coordinates mode sends position only.
 
 REALISTIC GPS
@@ -19,7 +33,7 @@ Enable Realistic GPS jitter under Speed for drifting position error during
 routes and joystick movement. The new helper also varies horizontal accuracy.
 
 INSTALL / UPDATE
-Sign RimoSpoof-1.8.0-unsigned.ipa with your usual sideloading tool and install it.
+Sign RimoSpoof-1.9.0-unsigned.ipa with your usual sideloading tool and install it.
 Use the same Apple account and bundle identifier as the previous Locus install
 to install as an update. Do not delete the old app first if you want to keep its
 pairing file, favorites, and recents. The app now appears as RimoSpoof.
@@ -38,21 +52,22 @@ Moving the speed slider or stepper switches to manual speed. The estimate
 does not provide posted limits or speed readings for individual roads.
 
 ROAD-TYPE SPEEDS
-Choose Drive and find a route. In Routes > Speed, Road type is selected by default; adjust
+Choose Drive and find a route. In Routes > Speed, Road type is selected by default. Adjust
 the three speeds in 0.5 mph steps. Apple Maps turn directions help estimate
 road types. These estimates do not indicate posted limits. Choose Target
 to use one speed or the Apple Maps average. Schedules save your speed settings.
 
 OPENSTREETMAP SPEED LIMITS AND STOPS
-In Drive mode, routes, drawn paths and untimed GPX imports look up OpenStreetMap
-road data. The Speed section reports coverage: the share of the route with
-posted limits and the number of traffic lights and stop signs. Road type
-playback uses posted limits where known and your road-type speeds elsewhere.
-Playback brakes to a full stop at stop signs that apply to your road. About
-40% of traffic lights are green; reds last 5-40 seconds. Coverage varies by
-area. Lookups send the route's simplified coordinates to the public Overpass
-API (overpass-api.de); turn off "Use OpenStreetMap speed limits and stops"
-to prevent that. Map data (c) OpenStreetMap contributors, ODbL.
+For a driving route, drawn path or untimed GPX, wait for Street data to
+show road and limit coverage. Refresh road data retries the lookup. Use
+Review limits and stops to check a location, mark a speed zone from A to B,
+or add, change or remove a sign or light. Use Road type to apply limits.
+New schedules keep corrections. Changing or rebuilding routes clears them.
+Lights are simulated. About 40% are green. Stop at every traffic light
+uses a 15-second pause per light. Map data may miss limits and controls.
+Lookups send simplified coordinates to the public Overpass API. Disable
+Use OpenStreetMap speed limits and stops before selecting a route to prevent
+these lookups. Map data (c) OpenStreetMap contributors, ODbL.
 
 RECORDING A REAL ROUTE
 Stop simulating first. Before driving, open Routes > Record a real route
@@ -113,7 +128,7 @@ Route and joystick playback support 0.5 to 200 mph. The existing helper
 supports this range. You can minimize the Windows window while it runs.
 The existing Locus Speed Helper and Windows launcher remain compatible.
 The helper is an XCTest runner. Opening its icon alone does not start the
-testing service; use Start-Native-Speed.cmd on Windows after sideloading both
+testing service. Use Start-Native-Speed.cmd on Windows after sideloading both
 IPAs. Keep the USB cable attached and the launcher window open. Stop spoofing
 in RimoSpoof before closing the launcher. For native scheduled routes, leave
 the Windows helper running before the scheduled start.

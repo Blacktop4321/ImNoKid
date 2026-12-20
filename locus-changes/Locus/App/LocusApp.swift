@@ -61,7 +61,7 @@ struct LocusApp: App {
         let ext = url.pathExtension.lowercased()
         if ["plist", "mobiledevicepairing", "mobiledevicepair"].contains(ext) {
             try? pairing.importPairing(from: url)
-        } else if ext == "gpx" {
+        } else if url.isFileURL, ["gpx", "json", "csv", "xml"].contains(ext) {
             NotificationCenter.default.post(name: .locusImportGPX, object: url)
         }
     }

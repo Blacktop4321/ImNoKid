@@ -3,6 +3,11 @@ import SwiftUI
 struct UpdateLogView: View {
     var body: some View {
         List {
+            Section("1.9.0") {
+                item("Street data", "Check mapped limits, edit speed zones and correct stop signs and traffic lights. Choose a pause at every light.", "road.lanes")
+                item("Past drives", "Import Google Maps Timeline JSON or a coordinate CSV from Files. Choose a trip and export GPX or save a timed drive.", "square.and.arrow.down")
+                item("Flights", "Search for airports, try routes from 1 km and follow automatic flight speeds. Native Speed checks helper v2 before takeoff.", "airplane")
+            }
             Section("1.8.0") {
                 item("Connection recovery", "Retry an unconfirmed clear. Reconnect and resume an interrupted route from the last confirmed point.", "arrow.clockwise")
                 item("Recordings", "Keep your final parked stop and speed changes. Retry a failed save without losing the draft.", "record.circle")

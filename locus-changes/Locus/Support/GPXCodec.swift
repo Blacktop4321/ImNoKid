@@ -271,7 +271,7 @@ enum GPXCodec {
     private static let utc = Date.ISO8601FormatStyle()
     private static let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
-    private static func timestamp(_ value: String) -> Date? {
+    static func timestamp(_ value: String) -> Date? {
         // A malformed time counts as missing under the existing 90% rule.
         let format = #/([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]{1,9})?(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])/#
         guard let match = value.wholeMatch(of: format),

@@ -11,6 +11,6 @@ for source in Locus/Engine/SpoofSession.swift Locus/Support/SavedPlace.swift; do
 done
 swiftc -swift-version 5 "$work"/*.swift \
     Locus/Support/{InjectionMode,MovementSpeed,PlaybackProgress,RouteTiming,RouteSpeedProfile}.swift \
-    Locus/Support/{NativeLocationPayload,DrivingDynamics,OSMRouteMatcher,RouteThinning,ScheduledRoute}.swift \
+    Locus/Support/{NativeLocationPayload,DrivingDynamics,FlightPlan,OSMRouteMatcher,RouteThinning,ScheduledRoute}.swift \
     scripts/session_test_fakes.swift scripts/check_session.swift -o "$work/session-tests"
 "$work/session-tests"

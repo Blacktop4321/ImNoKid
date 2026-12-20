@@ -58,8 +58,7 @@ struct RouteStop: Codable, Equatable {
 
     var isValid: Bool {
         guard distance.isFinite, distance >= 0 else { return false }
-        guard kind == .recordedStop else { return true }
-        guard let fixedWait else { return false }
+        guard let fixedWait else { return kind != .recordedStop }
         return fixedWait.isFinite && (0...300).contains(fixedWait)
     }
 
@@ -72,7 +71,7 @@ struct RouteStop: Codable, Equatable {
         switch kind {
         case .recordedStop: return fixedWait ?? 0
         case .stopSign: return 1.5 + 2.5 * f
-        case .trafficSignal: return min(1, max(0, roll)) < 0.4 ? 0 : 5 + 35 * f
+        case .trafficSignal: return fixedWait ?? (min(1, max(0, roll)) < 0.4 ? 0 : 5 + 35 * f)
         }
     }
 
@@ -80,7 +79,7 @@ struct RouteStop: Codable, Equatable {
         switch kind {
         case .recordedStop: return fixedWait ?? 0
         case .stopSign: return 2.75
-        case .trafficSignal: return 13.5
+        case .trafficSignal: return fixedWait ?? 13.5
         }
     }
 }
@@ -92,6 +91,15 @@ struct RouteSpeedHints: Equatable {
     var stops: [RouteStop]? = nil
     var altitudes: [Double]? = nil
     static let none = RouteSpeedHints()
+
+    func stoppingAtEveryLight() -> RouteSpeedHints {
+        var copy = self
+        copy.stops = stops?.map { stop in
+            guard stop.kind == .trafficSignal else { return stop }
+            return RouteStop(distance: stop.distance, kind: .trafficSignal, fixedWait: 15)
+        }
+        return copy
+    }
 
     func validated(segmentCount: Int) -> RouteSpeedHints {
         var result = self

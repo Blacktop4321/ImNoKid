@@ -150,6 +150,11 @@ final class SpoofSession: ObservableObject {
     @Published var isBusy = false
     @Published var joystickActive = false
     @Published private(set) var routePlaybackActive = false
+    @Published private(set) var isFlightActive = false
+    @Published private var lastFlightMPH = 0.0
+    // Profile speed is visible even in Coordinates mode, where lastSentSpeed stays zero.
+    var currentFlightMPH: Double { isFlightActive && !routePaused ? lastFlightMPH : 0 }
+
     @Published private(set) var routePaused = false
     @Published private(set) var routeTotalDistance = 0.0
     @Published private(set) var routeRemainingDistance = 0.0
@@ -254,9 +259,13 @@ final class SpoofSession: ObservableObject {
         return CurveSpeed.caps(points: points)
     }
 
+    private func usesFlightProfile(_ hints: RouteSpeedHints) -> Bool {
+        travelMode == .fly && hints.recordedMPH != nil && hints.altitudes != nil
+    }
+
     private func estimate(_ lengths: [Double], hints: RouteSpeedHints, caps: [Double],
-                          segment: Int = 0, traveled: Double = 0) -> TimeInterval {
-        let source = routeSpeedSource
+                          flight: Bool, segment: Int = 0, traveled: Double = 0) -> TimeInterval {
+        let source = flight ? .recorded : routeSpeedSource
         let target = speedMPH
         let speeds = roadSpeedMPH
         var waits = 0.0
@@ -272,7 +281,8 @@ final class SpoofSession: ObservableObject {
     }
 
     var routeSecondsRemaining: TimeInterval {
-        estimate(routeLengths, hints: activeRouteHints, caps: routeCaps, segment: routeSegment, traveled: routeSegmentDistance)
+        estimate(routeLengths, hints: activeRouteHints, caps: routeCaps, flight: isFlightActive,
+                 segment: routeSegment, traveled: routeSegmentDistance)
     }
 
     func estimatedSeconds(for coordinates: [CLLocationCoordinate2D], hints: RouteSpeedHints) -> TimeInterval {
@@ -280,7 +290,8 @@ final class SpoofSession: ObservableObject {
         guard points.count >= 2 else { return 0 }
         let lengths = RouteTiming.segmentLengths(points)
         let valid = hints.validated(segmentCount: lengths.count)
-        return estimate(lengths, hints: valid, caps: curveCaps(points, hints: valid))
+        return estimate(lengths, hints: valid, caps: curveCaps(points, hints: valid),
+                        flight: usesFlightProfile(valid))
     }
 
     var routeCompletionFraction: Double {
@@ -479,6 +490,9 @@ final class SpoofSession: ObservableObject {
         activeRouteHints = hints.validated(segmentCount: points.count - 1)
         routeCaps = curveCaps(points, hints: activeRouteHints)
         let heights = activeRouteHints.altitudes
+        isFlightActive = usesFlightProfile(activeRouteHints)
+        lastFlightMPH = 0
+        let flightSpeeds = isFlightActive ? activeRouteHints.recordedMPH : nil
         warnedAboutHelper = false
         routeLengths = lengths
         routeTask = Task { [weak self] in
@@ -486,6 +500,7 @@ final class SpoofSession: ObservableObject {
             defer {
                 if self.routeGeneration == generation {
                     self.routePlaybackActive = false
+                    self.isFlightActive = false
                     self.routePaused = false
                     self.routeInterrupted = false
                     self.routeTask = nil
@@ -553,20 +568,29 @@ final class SpoofSession: ObservableObject {
                         continue
                     }
                 }
-                let factor = self.speedVariationEnabled
-                    ? drift.step(elapsed: elapsed, random: Double.random(in: 0...1)) : 1
-                var planned = LookAhead.cap(lengths: lengths, segment: progress.segmentIndex,
-                                            distanceInSegment: progress.distanceInSegment) { j in
-                    let mph = self.plannedMPH(j, hints: self.activeRouteHints)
-                    return min(MovementSpeed.metersPerSecond(forMPH: mph) * factor, self.routeCaps[j])
+                let speed: Double
+                if let flightSpeeds {
+                    // The flight profile already includes acceleration and braking.
+                    speed = MovementSpeed.metersPerSecond(forMPH: flightSpeeds[progress.segmentIndex])
+                } else {
+                    let factor = self.speedVariationEnabled
+                        ? drift.step(elapsed: elapsed, random: Double.random(in: 0...1)) : 1
+                    let limits = self.activeRouteHints.availableSource(self.routeSpeedSource) == .roadType
+                        ? self.activeRouteHints.speedLimitMPH : nil
+                    var planned = LookAhead.cap(lengths: lengths, segment: progress.segmentIndex,
+                                                distanceInSegment: progress.distanceInSegment) { j in
+                        let mph = self.plannedMPH(j, hints: self.activeRouteHints)
+                        let variation = limits?[j] == nil ? factor : min(1, factor)
+                        return min(MovementSpeed.metersPerSecond(forMPH: mph) * variation, self.routeCaps[j])
+                    }
+                    if let gap = brakingDistance {
+                        planned = min(planned, max(MovementSpeed.minimumRollingSpeed,
+                                                   MovementSpeed.brakingCap(distanceToStop: gap - 1)))
+                    }
+                    let ramped = MovementSpeed.ramped(current: currentSpeed ?? planned, target: planned, elapsed: elapsed)
+                    guard ramped.isFinite else { return }
+                    speed = usesStops ? max(ramped, MovementSpeed.minimumRollingSpeed) : ramped
                 }
-                if let gap = brakingDistance {
-                    planned = min(planned, max(MovementSpeed.minimumRollingSpeed,
-                                               MovementSpeed.brakingCap(distanceToStop: gap - 1)))
-                }
-                let ramped = MovementSpeed.ramped(current: currentSpeed ?? planned, target: planned, elapsed: elapsed)
-                guard ramped.isFinite else { return }
-                let speed = usesStops ? max(ramped, MovementSpeed.minimumRollingSpeed) : ramped
                 guard speed > 0 else { return }
                 var interval = min(MovementSpeed.maximumStepSeconds, progress.remainingInSegment / speed)
                 if let gap = brakingDistance {
@@ -704,6 +728,7 @@ final class SpoofSession: ObservableObject {
         routeCaps = []
         holdingRouteStop = false
         routePlaybackActive = false
+        isFlightActive = false
         routePaused = false
         routeInterrupted = false
         routeTotalDistance = 0
@@ -730,12 +755,13 @@ final class SpoofSession: ObservableObject {
         let input = coordinates.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) }
         let reduced = RouteThinning.thin(points: input, hints: hints, maxPoints: 10_000)
         let hints = reduced.hints
+        let flight = usesFlightProfile(hints)
         let route = ScheduledRoute(name: trimmed.isEmpty ? "Scheduled route" : trimmed,
             points: reduced.points,
-            startsAt: startsAt, speedMPH: speedMPH, variationEnabled: speedVariationEnabled,
+            startsAt: startsAt, speedMPH: speedMPH, variationEnabled: !flight && speedVariationEnabled,
             travelMode: travelMode.rawValue, injectionMode: injectionMode.rawValue,
             roadClasses: hints.roadClasses, recordedMPH: hints.recordedMPH,
-            speedSource: routeSpeedSource.rawValue, roadSpeedMPH: roadSpeedSettings,
+            speedSource: (flight ? .recorded : routeSpeedSource).rawValue, roadSpeedMPH: roadSpeedSettings,
             speedLimitMPH: hints.speedLimitMPH, stops: hints.stops, altitudes: hints.altitudes)
         guard route.isValid else {
             lastError = "Choose a route with at least two distinct valid locations."
@@ -786,14 +812,16 @@ final class SpoofSession: ObservableObject {
         }
         injectionMode = engine
         travelMode = mode
-        speedMPH = route.speedMPH
-        routeSpeedSource = RouteSpeedSource(rawValue: route.speedSource ?? "") ?? .target
+        if !route.isFlight {
+            speedMPH = route.speedMPH
+            routeSpeedSource = RouteSpeedSource(rawValue: route.speedSource ?? "") ?? .target
+            speedVariationEnabled = route.variationEnabled
+        }
         if route.source == .roadType {
             for road in RoadClass.allCases {
                 setRoadMPH(route.roadSpeedMPH?[road.rawValue] ?? route.speedMPH, for: road)
             }
         }
-        speedVariationEnabled = route.variationEnabled
         markScheduleReady(id, note: "Starting…")
         followRoute(route.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) },
                     pairing: pairing, scheduledID: id, hints: route.hints)
@@ -969,13 +997,31 @@ final class SpoofSession: ObservableObject {
             return false
         }
         guard !enforceAutoStop(pairing: pairing) else { return false }
+        let generation = routeGeneration
+        let revision = sendRevision
+        if showBusy || markRecent { isBusy = true }
+        // Check before the first fix and on reconnect. A v1 helper silently
+        // drops altitude and caps speed at 100 m/s even when set succeeds.
+        if isFlightActive, injectionMode == .nativeSpeed, markRecent || status == .reconnecting {
+            let issue: String? = await performSend {
+                if case .failure(let error) = NativeSpeedEngine.check() { return error.localizedDescription }
+                guard NativeSpeedEngine.supportsAltitude else {
+                    return "Flight requires Native Speed helper v2 for altitude and full speed. Update the helper or choose Coordinates for position only."
+                }
+                return nil
+            }
+            guard generation == routeGeneration else { return false }
+            if let issue {
+                isBusy = false
+                if status == .reconnecting { status = .dropped(issue) }
+                lastError = issue
+                return false
+            }
+        }
         if status == .idle || status.isDropped {
             status = .connecting
         }
         currentPairing = pairing
-        let generation = routeGeneration
-        let revision = sendRevision
-        if showBusy || markRecent { isBusy = true }
         let (result, limit) = await send(coordinate, pairing: pairing, speed: speed, course: course,
                                          altitude: altitude, moving: routePlaybackActive || joystickActive || moving)
         guard generation == routeGeneration else { return false }
@@ -984,6 +1030,7 @@ final class SpoofSession: ObservableObject {
         switch result {
         case .success:
             lastAltitude = altitude
+            if isFlightActive { lastFlightMPH = MovementSpeed.mph(forMetersPerSecond: speed) }
             lastSentAt = Date()
             lastSentSpeed = injectionMode == .nativeSpeed ? min(speed, limit) : 0
             lastSentCourse = injectionMode == .nativeSpeed ? course : -1
@@ -1069,7 +1116,7 @@ final class SpoofSession: ObservableObject {
         async -> (Result<Void, Error>, Double) {
         var fix = coordinate
         var accuracy: Double?
-        if moving && realisticGPS {
+        if moving && realisticGPS && !isFlightActive {
             jitter.step(Double.random(in: 0...1), Double.random(in: 0...1))
             fix = offset(coordinate: coordinate, eastMeters: jitter.east, northMeters: jitter.north)
             fix.latitude = min(90, max(-90, fix.latitude))

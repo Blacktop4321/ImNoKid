@@ -73,12 +73,14 @@ struct UNUserNotificationCenter {
 enum Transport {
     enum Failure: Error { case disconnected }
     enum Command: Equatable {
+        case check
         case set(CLLocationCoordinate2D, speed: Double, altitude: Double?)
         case clear
     }
 
     struct State {
         var calls: [Command] = []
+        var supportsAltitude = true
         var failures: Set<Int> = []
         var gate: DispatchSemaphore?
     }
@@ -86,8 +88,10 @@ enum Transport {
     private static var state = State()
     static var calls: [Command] { lock.withLock { state.calls } }
 
-    static func configure(failures: Set<Int> = [], gate: DispatchSemaphore? = nil) {
-        lock.withLock { state = State(failures: failures, gate: gate) }
+    static var supportsAltitude: Bool { lock.withLock { state.supportsAltitude } }
+
+    static func configure(failures: Set<Int> = [], gate: DispatchSemaphore? = nil, supportsAltitude: Bool = true) {
+        lock.withLock { state = State(supportsAltitude: supportsAltitude, failures: failures, gate: gate) }
     }
 
     static func perform(_ command: Command) -> Result<Void, Failure> {
@@ -102,7 +106,9 @@ enum Transport {
 }
 
 enum NativeSpeedEngine {
-    static let maxSpeed = 350.0
+    static var supportsAltitude: Bool { Transport.supportsAltitude }
+    static var maxSpeed: Double { supportsAltitude ? 350 : 100 }
+    static func check() -> Result<Void, Transport.Failure> { Transport.perform(.check) }
     static let isSessionActive = true
     static func set(latitude: Double, longitude: Double, speed: Double, course: Double,
                     altitude: Double?, horizontalAccuracy: Double?) -> Result<Void, Transport.Failure> {

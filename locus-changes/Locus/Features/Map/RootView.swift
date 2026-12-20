@@ -193,11 +193,28 @@ struct BottomControlsView: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(mode.title)
+                    .disabled(session.routePlaybackActive && (session.isFlightActive || mode == .fly))
                 }
                 Spacer(minLength: 0)
             }
 
-            MovementSpeedControls()
+            if session.isFlightActive {
+                HStack {
+                    Label("Flight profile", systemImage: "airplane")
+                    Spacer()
+                    Text("\(session.currentFlightMPH, specifier: "%.0f") mph")
+                    if let altitude = session.lastAltitude {
+                        Text("\(altitude / 0.3048, specifier: "%.0f") ft")
+                    }
+                }
+                .font(.subheadline.monospacedDigit())
+            } else if session.travelMode == .fly && !session.joystickActive {
+                Text("Open Routes to choose airports and build a flight.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                MovementSpeedControls()
+            }
 
             HStack(spacing: 10) {
                 trayIcon("gearshape.fill") { showSettings = true }

@@ -45,9 +45,9 @@ mkdir -p "$package_root/Payload"
 cp -R "$app_path" "$package_root/Payload/RimoSpoof.app"
 cp LICENSE "$package_root/Payload/RimoSpoof.app/LocusLicense.txt"
 ditto -c -k --sequesterRsrc --keepParent \
-  "$package_root/Payload" "$repo_root/dist/RimoSpoof-1.8.0-unsigned.ipa"
-echo "Created dist/RimoSpoof-1.8.0-unsigned.ipa. Sign it with your sideloading tool before installing."
+  "$package_root/Payload" "$repo_root/dist/RimoSpoof-1.9.0-unsigned.ipa"
+echo "Created dist/RimoSpoof-1.9.0-unsigned.ipa. Sign it with your sideloading tool before installing."
 # A second package supports signing tools that cannot sign app extensions.
 mv "$package_root/Payload/RimoSpoof.app/PlugIns/RouteActivity.appex" "$package_root/"
 ditto -c -k --sequesterRsrc --keepParent \
-  "$package_root/Payload" "$repo_root/dist/RimoSpoof-1.8.0-no-widget-unsigned.ipa"
+  "$package_root/Payload" "$repo_root/dist/RimoSpoof-1.9.0-no-widget-unsigned.ipa"

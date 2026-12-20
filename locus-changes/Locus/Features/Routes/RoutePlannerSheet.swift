@@ -9,6 +9,15 @@ struct RoutePlannerSheet: View {
     var hints: RouteSpeedHints
     var isFlight: Bool
     var osmStatus: String?
+    var roadLookupRunning: Bool
+    var baseHints: RouteSpeedHints
+    @Binding var roadEdits: RoadEdits
+    @Binding var stopAtEveryLight: Bool
+    var canEditRoad: Bool
+    var skipLookup: Bool
+    var onRefresh: () -> Void
+    var importing: Bool
+    var importedTitle: String?
     var onLoadRecording: (RecordedRoute) -> Void
     var imported: RecordedRoute?
     var roadRoutes: [RoadRoute]
@@ -31,6 +40,13 @@ struct RoutePlannerSheet: View {
     @State private var scheduledName = "My route"
     @State private var scheduledAt = Date().addingTimeInterval(900)
     @State private var scheduleSaved = false
+    @State private var showRoadEditor = false
+    @State private var airport: Endpoint?
+    private enum Endpoint: String, Identifiable {
+        case departure = "Departure airport"
+        case arrival = "Arrival airport"
+        var id: String { rawValue }
+    }
 
     private var flying: Bool { session.travelMode == .fly }
 
@@ -44,31 +60,56 @@ struct RoutePlannerSheet: View {
         return "Flight · \(RouteTiming.distanceText(distance)) · \(RouteTiming.durationText(duration)) · cruise \(Int(mph.rounded())) mph at \(feet) ft"
     }
 
-    private var speedSection: some View {
-        let source = hints.availableSource(session.routeSpeedSource)
-        return Section("Speed") {
-            Toggle("Realistic GPS jitter", isOn: $session.realisticGPS)
-            Text("Adds a few meters of drifting GPS error and varying accuracy, like a real phone.")
-                .font(.footnote).foregroundStyle(.secondary)
-            if isFlight && session.injectionMode == .coordinates {
-                Text("Coordinates mode sends position only. Use Native Speed for flight speed and altitude.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            if session.travelMode == .drive {
+    private var routePoints: [RoutePoint] {
+        path.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) }
+    }
+
+    @ViewBuilder private var roadSection: some View {
+        if session.travelMode == .drive && !skipLookup {
+            Section("Street data") {
                 Toggle("Use OpenStreetMap speed limits and stops", isOn: $session.useOSMRoadData)
                 if let osmStatus {
                     Text(osmStatus).font(.footnote).foregroundStyle(.secondary)
                 }
-                Text("When enabled, driving routes send simplified coordinates, including both endpoints, to the public Overpass API. Recordings and timed GPX routes skip this lookup. Map data © OpenStreetMap contributors.")
+                if canEditRoad && session.useOSMRoadData && !roadLookupRunning {
+                    Button("Refresh road data", action: onRefresh)
+                }
+                Text("Lookups send simplified driving routes and endpoints to the public Overpass API. Coverage varies. Map data © OpenStreetMap contributors.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+        }
+        if session.travelMode == .drive && canEditRoad {
+            Section("Limits and stops") {
+                Button { showRoadEditor = true } label: {
+                    Label("Review limits and stops", systemImage: "map")
+                }
+                .disabled(session.routePlaybackActive)
+                if !roadEdits.isEmpty {
+                    Text("Edits apply to this path and new schedules. Rebuilding or changing routes clears the edits.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Toggle("Stop at every traffic light", isOn: $stopAtEveryLight)
+                Text(stopAtEveryLight
+                    ? "Pause for 15 seconds at each mapped or added light. Light colors are simulated."
+                    : "About 40% of lights are simulated green. Reds last 5–40 seconds. Stop signs always trigger a stop.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var speedSection: some View {
+        let source = hints.availableSource(session.routeSpeedSource)
+        return Section("Speed") {
+            Toggle("Realistic GPS jitter", isOn: $session.realisticGPS)
+            Text("Adds a few meters of drifting GPS error and varying accuracy.")
+                .font(.footnote).foregroundStyle(.secondary)
             if hasSpeedProfile {
                 Picker("Speed source", selection: Binding(
                     get: { hints.availableSource(session.routeSpeedSource) },
                     set: { session.routeSpeedSource = $0 }
                 )) {
                     ForEach(RouteSpeedSource.allCases.filter { hints.availableSource($0) == $0 }) { option in
-                        Text(option == .recorded && isFlight ? "Flight" : option.title).tag(option)
+                        Text(option.title).tag(option)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -82,10 +123,10 @@ struct RoutePlannerSheet: View {
                         Text("\(road.title) · \(session.roadMPH(road), specifier: "%.1f") mph")
                     }
                 }
-                Text("Uses posted speed limits from OpenStreetMap where known, otherwise these road-type speeds.")
+                Text("Manual limits take priority, followed by mapped limits. Unmapped sections use road-type speeds or your target if the road type is unknown.")
                     .font(.footnote).foregroundStyle(.secondary)
             case .recorded:
-                Text(isFlight ? "Uses the planned flight speed from takeoff through landing." : "Uses the speeds from your recording or timed GPX track.")
+                Text("Uses speeds from a recording or estimates between timestamped positions.")
                     .font(.footnote).foregroundStyle(.secondary)
             case .target:
                 if let pace = selectedRoadRoute?.estimatedSpeedMPH {
@@ -102,23 +143,100 @@ struct RoutePlannerSheet: View {
                 Text("Recorded pauses replay with any speed source.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            if hints.stops?.contains(where: { $0.kind != .recordedStop }) == true {
-                Text("Stops fully at stop signs. Traffic lights are random: about 40% green, otherwise a 5–40 second red.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
             if source != .target {
                 Toggle("Vary speed ±10%", isOn: $session.speedVariationEnabled)
             }
         }
     }
 
+    private var flightIssue: String? {
+        guard let start, let end else { return "Choose a departure and an arrival airport, or use two pins." }
+        let distance = RouteTiming.segmentLengths([start, end].map {
+            RoutePoint(latitude: $0.latitude, longitude: $0.longitude)
+        })[0]
+        return distance >= FlightPlan.minimumDistanceMeters ? nil : "Choose endpoints at least 1 km (0.62 mi) apart."
+    }
+
+    private var flightSection: some View {
+        Section("Flight") {
+            Button { airport = .departure } label: {
+                Label("Find departure airport", systemImage: "airplane.departure")
+            }
+            Button { airport = .arrival } label: {
+                Label("Find arrival airport", systemImage: "airplane.arrival")
+            }
+            Menu("Use a map location") {
+                Button("Current position as departure") { start = session.simulated ?? session.realCoordinate }
+                    .disabled(session.simulated == nil && session.realCoordinate == nil)
+                Button("Pin as departure") { start = session.pin }.disabled(session.pin == nil)
+                Button("Pin as arrival") { end = session.pin }.disabled(session.pin == nil)
+                Button("Swap endpoints") {
+                    let original = start
+                    start = end
+                    end = original
+                }.disabled(start == nil || end == nil)
+            }
+            LabeledContent("From", value: coordText(start))
+            LabeledContent("To", value: coordText(end))
+            if let flightIssue {
+                Text(flightIssue).font(.footnote).foregroundStyle(.secondary)
+            }
+            Button(action: onBuild) {
+                Label(isFlight ? "Rebuild flight" : "Build flight", systemImage: "airplane")
+            }
+            .disabled(flightIssue != nil || isRouting || session.routePlaybackActive)
+            Text(session.injectionMode == .coordinates
+                 ? "Coordinates sends positions only. Native Speed with helper v2 also sends planned speed and altitude."
+                 : "Start Native Speed helper v2 on your PC before takeoff. Fly follows the flight profile automatically.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .sheet(item: $airport) { endpoint in
+            AirportSearchView(title: endpoint.rawValue) { coordinate in
+                if endpoint == .departure { start = coordinate } else { end = coordinate }
+            }
+        }
+    }
+
+    @ViewBuilder private var importSection: some View {
+        Section("Import and export") {
+            if importing {
+                ProgressView("Reading route…")
+            }
+            Button(action: onImportGPX) {
+                Label("Import GPX, Timeline or CSV", systemImage: "square.and.arrow.down")
+            }
+            .disabled(importing || session.routePlaybackActive)
+            if let importedTitle {
+                Text(importedTitle).font(.subheadline.weight(.medium))
+                Text(imported == nil
+                    ? "Path only. This section lacks reliable timing. Choose a playback speed."
+                    : "Timed path. Recorded pace is estimated between samples. Sparse points may cut across turns.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Button(action: onExportGPX) {
+                Label("Export GPX", systemImage: "square.and.arrow.up")
+            }
+            .disabled(path.count < 2 || importing)
+            DisclosureGroup("Where to find a previous drive") {
+                Text("In Google Maps on iPhone, open your profile → Settings → Location & Privacy → Export Timeline data. Save the JSON file in Files, then import it here.")
+                Text("A map link or visited place has no recorded path. For CSV, use latitude and longitude columns with an optional timestamp and trip_id. Files can be up to 64 MB.")
+                Text("Timeline and CSV are parsed on this device and skip public road lookups. Untimed GPX follows your street data setting.")
+            }.font(.footnote)
+        }
+    }
+
     var body: some View {
-        let geometry = RouteGeometry(path.map { RoutePoint(latitude: $0.latitude, longitude: $0.longitude) })
+        let geometry = RouteGeometry(routePoints)
         let distance = geometry.cumulative.last ?? 0
         let duration = session.estimatedSeconds(for: path, hints: hints)
         NavigationStack {
             List {
-                speedSection
+                if flying {
+                    flightSection
+                } else {
+                    roadSection
+                    speedSection
+                }
 
                 Section("Route estimate") {
                     if let summary = flightSummary(distance: distance, duration: duration) {
@@ -136,10 +254,11 @@ struct RoutePlannerSheet: View {
                             SpeedLegend()
                         }
                     } else {
-                        Text("Build, draw, or import a route to see its travel time.")
+                        Text(flying ? "Build a flight to preview takeoff, cruise and landing." : "Build, draw, or import a route to see its travel time.")
                             .foregroundStyle(.secondary)
                     }
-                    Text("Estimates use the selected speed. Speed changes, variation, pauses, and connection delays can change arrival.")
+                    Text(flying ? "Speeds and altitudes are simulated. Short flights use a reduced profile."
+                                 : "Speed changes, variation, pauses and connection delays can change arrival.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 
@@ -147,34 +266,32 @@ struct RoutePlannerSheet: View {
                     Section("Current route") { RouteProgressCard() }
                 }
 
-                Section(flying ? "Flight" : "Road route") {
-                    if flying {
-                        Text("Put the start and end pins on airports.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Button("Use current location or pin as start") {
-                        start = session.simulated ?? session.pin ?? session.realCoordinate
-                    }
-                    Button("Use current pin as end") {
-                        end = session.pin
-                    }
-                    LabeledContent("Start") {
-                        Text(coordText(start)).font(.caption.monospaced())
-                    }
-                    LabeledContent("End") {
-                        Text(coordText(end)).font(.caption.monospaced())
-                    }
-                    Button {
-                        onBuild()
-                    } label: {
-                        if isRouting {
-                            ProgressView()
-                        } else {
-                            Label(flying ? "Build flight" : "Find routes", systemImage: flying ? "airplane" : "road.lanes")
+                if !flying {
+                    Section("Road route") {
+                        Button("Use current position as start") {
+                            start = session.simulated ?? session.realCoordinate
                         }
-                    }
-                    .disabled(isRouting || end == nil)
-                    if !flying {
+                        .disabled(session.simulated == nil && session.realCoordinate == nil)
+                        Button("Use current pin as start") { start = session.pin }
+                            .disabled(session.pin == nil)
+                        Button("Use current pin as end") { end = session.pin }
+                            .disabled(session.pin == nil)
+                        LabeledContent("Start") {
+                            Text(coordText(start)).font(.caption.monospaced())
+                        }
+                        LabeledContent("End") {
+                            Text(coordText(end)).font(.caption.monospaced())
+                        }
+                        Button {
+                            onBuild()
+                        } label: {
+                            if isRouting {
+                                ProgressView()
+                            } else {
+                                Label("Find routes", systemImage: "road.lanes")
+                            }
+                        }
+                        .disabled(isRouting || end == nil)
                         Button(action: onEditWaypoints) {
                             Label(waypointCount == 0 ? "Change turns on map" : "Edit via points (\(waypointCount))",
                                   systemImage: "point.topleft.down.to.point.bottomright.curvepath")
@@ -209,36 +326,30 @@ struct RoutePlannerSheet: View {
                     }
                 }
 
-                Section("Play / draw / GPX") {
-                    Button {
-                        onUseDrawn()
-                    } label: {
-                        Label("Use drawn path from map", systemImage: "pencil.tip")
+                Section("Playback") {
+                    if !flying {
+                        Button(action: onUseDrawn) {
+                            Label("Use drawn path from map", systemImage: "pencil.tip")
+                        }
+                        .disabled(drawnPointCount < 2 || session.routePlaybackActive)
                     }
-                    .disabled(drawnPointCount < 2 || session.routePlaybackActive)
                     Button(action: onPlay) {
-                        Label("Follow route", systemImage: "play.fill")
+                        Label(flying ? "Start flight" : "Follow route", systemImage: "play.fill")
                     }
-                    .disabled(path.count < 2 || distance == 0 || isRouting || session.routePlaybackActive || session.isBusy || session.clearPending)
+                    .disabled(path.count < 2 || distance == 0 || (flying && !isFlight) || isRouting || session.routePlaybackActive || session.isBusy || session.clearPending)
                     if session.clearPending {
                         Text("Clear the previous simulation before starting a route. Use Retry clear on the map if needed.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Button(action: onImportGPX) {
-                        Label("Import GPX", systemImage: "square.and.arrow.down")
-                    }
-                    Button(action: onExportGPX) {
-                        Label("Export GPX", systemImage: "square.and.arrow.up")
+                    if roadLookupRunning {
+                        Text("Road lookup in progress. Wait to include the latest limits and stops in playback and schedules.")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+
+                importSection
 
                 RecordingSection(recorder: session.recorder, imported: imported, onLoad: onLoadRecording)
-
-                Section {
-                    Text("Travel mode selects roads or footpaths. The joystick always uses target speed at full movement. Turn on speed variation for changes of up to 10%.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
 
                 Section("Schedule this route") {
                     TextField("Route name", text: $scheduledName)
@@ -254,7 +365,7 @@ struct RoutePlannerSheet: View {
                     } label: {
                         Label("Schedule route", systemImage: "calendar.badge.plus")
                     }
-                    .disabled(path.count < 2 || distance == 0 || isRouting)
+                    .disabled(path.count < 2 || distance == 0 || (flying && !isFlight) || isRouting)
                     if scheduleSaved {
                         Label("Schedule saved", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(LocusTheme.statusGood)
@@ -263,10 +374,14 @@ struct RoutePlannerSheet: View {
 
                 ScheduledRoutesSection()
             }
-            .navigationTitle("Routes")
+            .disabled(importing)
+            .navigationTitle(flying ? "Plan a flight" : "Routes")
+            .sheet(isPresented: $showRoadEditor) {
+                RoadEditorView(points: routePoints, baseHints: baseHints, edits: $roadEdits)
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { dismiss() }.disabled(importing)
                 }
             }
         }
